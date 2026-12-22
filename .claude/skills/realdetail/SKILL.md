@@ -31,6 +31,9 @@ mode. Needs `uv`.
 - Always run `finish`, even if the person stops early. It writes the report.
 - Reports and photos stay in `~/.cdb/checks`. Do not commit or upload them.
 
+- Never use the real camera to try out changes to the scripts. `CHECK selftest` runs the
+  whole check on a made-up camera.
+
 ## Steps
 
 Run from the repository root. `CHECK` stands for
@@ -52,6 +55,8 @@ the photos stay on their cards.
 
 If a command prints `stopped:`, it says why. Explain it simply, have it fixed, and run
 the same step again. Steps can be skipped; the report lists what was not done.
+If `start` says a check is already running, use `CHECK status` and offer to continue with
+the steps that are missing.
 
 ### Questions for step 6
 

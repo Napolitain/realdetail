@@ -319,8 +319,9 @@ def main():
     }
     if options.step == "selftest":
         import selftest
+        import simulate
 
-        return 0 if selftest.main() else 1
+        return 0 if all([selftest.main(), simulate.main()]) else 1
     if options.step == "start":
         start()
     elif options.step == "note":
