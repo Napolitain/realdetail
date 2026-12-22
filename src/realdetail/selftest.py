@@ -71,21 +71,11 @@ def main():
     check("uneven shutter", a.shutter([plain * (1 + 0.15 * y).astype(np.float32)] * 2, plain), bad)
     check("irregular shutter", a.shutter([wall(0.3), wall(0.4)], plain), bad)
 
-    texture = ndimage.gaussian_filter(random.normal(0, 1, SHAPE), 1.2)
-    texture *= 0.2 + 0.8 * (x > -0.5)  # Less detail on the left, which must not matter.
-    texture = 0.3 + 0.05 * texture / texture.std()
-
-    def shot(blur=0.0, corner=False):
-        image = ndimage.gaussian_filter(texture, blur) if blur else texture
-        if corner:
-            image = np.where((x > 0.4) & (y > 0.4), ndimage.gaussian_filter(texture, 4), image)
-        return (image + random.normal(0, 0.004, SHAPE)).astype(np.float32)
-
-    sharp = [shot(), shot()]
-    check("good lens", a.lens([shot(1), shot(1)], sharp), fine)
-    check("one soft corner", a.lens([shot(1, True), shot(1, True)], sharp), bad)
-    check("plain wall instead of detail", a.lens([plain, wall()], [wall(), wall()]), bad)
-    check("steady autofocus", a.autofocus([shot(1), shot(1)]), fine)
-    check("missed autofocus", a.autofocus([shot(1), shot(4)]), bad)
+    # Colour fringes: red moved by a known distance.
+    texture = ndimage.gaussian_filter(random.normal(0, 1, (400, 600)), 1.5)
+    moved = ndimage.shift(texture, (0.3, -0.8), order=3, mode="nearest")
+    shift = a.shift_between(1 + 0.1 * texture, 1 + 0.1 * moved)
+    checks.append(bool(np.allclose(shift, (-0.8, 0.3), atol=0.08)))
+    print(f"{'pass' if checks[-1] else 'FAIL'}  shift between colours: {shift.round(2)} of (-0.8, 0.3)")
     print(f"{sum(checks)} of {len(checks)} passed")
     return all(checks)

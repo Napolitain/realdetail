@@ -7,6 +7,7 @@
 import argparse
 import json
 import math
+import re
 import subprocess
 import sys
 import time
@@ -16,7 +17,12 @@ from pathlib import Path
 
 HOME = Path.home() / ".cdb" / "checks"
 REPO = Path(__file__).resolve().parents[4]
-ORDER = ["dark", "flat", "flat-moved", "sharp", "front-dial", "rear-dial"]
+KINDS = {
+    "quick": "sensor, dust and the lens at both ends of its zoom",
+    "full": "everything, with more photos and every zoom",
+    "lens": "a lens you just bought or doubt",
+    "dust": "only whether the sensor needs cleaning",
+}
 # Used for every photo. The first lets shutter speed and aperture be set; the others
 # would hide faults or change between photos. `cdb` puts them all back afterwards.
 PLAIN = {
@@ -82,11 +88,43 @@ class Session:
     def save(self):
         self.file.write_text(json.dumps(self.data, indent=2))
 
+    @property
+    def kind(self):
+        return self.data.get("kind", "quick")
+
+    def zooms(self):
+        """Focal lengths to test, from the lens name, such as 24-70mm or 85mm."""
+        named = re.search(r"(\d+)(?:-(\d+))?mm", self.data.get("lens") or "")
+        if not named:
+            return []
+        low, high = int(named[1]), int(named[2] or named[1])
+        if low == high:
+            return [low]
+        between = [z for z in (24, 35, 50, 70, 100, 135, 200, 300, 400) if low * 1.15 < z < high / 1.15]
+        return [low, high] if self.kind == "quick" else [low, *between, high]
+
+    def order(self):
+        """The steps of this kind of check."""
+        lens = [f"lens-{zoom}" for zoom in self.zooms()]
+        return {
+            "quick": ["dark", "flat", "flat-moved", *lens, "seen"],
+            "full": ["dark", "flat", "flat-moved", *lens, "front-dial", "rear-dial", "seen"],
+            "lens": ["flat", *lens, "seen"],
+            "dust": ["flat", "flat-moved"],
+        }[self.kind]
+
     def record(self, step, results):
+        import advice
+
+        results = advice.confirm(results, self.data["steps"].get(step, []))
         self.data["steps"][step] = results
         self.save()
         for item in results:
-            print(f"[{item['status']}] {item['title']}: {item['text']}")
+            print(f"[{item['status']}, {item['sure']}] {item['title']}: {item['text']}")
+            if advice.action(item):
+                print(f"    To do: {advice.action(item)}")
+        left = [name for name in self.order() if name not in self.data["steps"]]
+        print(f"Steps left: {', '.join(left) or 'none, use finish'}")
 
     def shoot(self, name, count=1, **settings):
         """Takes photos with temporary settings and returns their paths."""
@@ -126,7 +164,7 @@ def current():
     return Session(Path(link.read_text().strip()))
 
 
-def start():
+def start(kind):
     link = HOME / "current"
     if link.exists():
         raise Stop(f"a check is already running in {link.read_text().strip()}: use `finish` first")
@@ -138,10 +176,11 @@ def start():
     folder = HOME / datetime.now().strftime("%Y-%m-%d-%H%M%S")
     folder.mkdir(parents=True)
     session = Session(folder)
-    session.data["lens"] = prop("Lens Model Name")
+    session.data |= {"kind": kind, "lens": prop("Lens Model Name")}
     session.save()
     link.write_text(str(folder))
     print(f"Ready. Lens: {session.data['lens']}. Battery: {battery}%. Folder: {folder}")
+    print(f"Steps: {', '.join(session.order())}")
 
 
 def remaining():
@@ -155,15 +194,20 @@ def dark(session):
     short = [load(p) for p in session.shoot("dark", 2, iso=100, shutter_speed="1/125")]
     if max(float(frame.mean()) for frame in short) > 0.01:
         raise Stop("light is reaching the sensor: put the lens cap on")
-    results = [a.banding(short), a.noise(short)]
-    long = [load(p) for p in session.shoot("dark", 3, iso=1600, shutter_speed="10s")]
+    results = [a.banding(short), a.noise(short, 100)]
+    full = session.kind == "full"
+    for iso in (1600, 6400) if full else ():
+        pair = session.shoot("dark", 2, iso=iso, shutter_speed="1/125")
+        results.append(a.noise([load(p) for p in pair], iso))
+    count = 5 if full else 3
+    long = [load(p) for p in session.shoot("dark", count, iso=1600, shutter_speed="10s")]
     leak, glow = a.light_leak(long)
     picture(glow, session.folder / "light-leak.png")
     results += [a.hot_pixels(long), leak]
     time.sleep(3)
     used = [b - n for b, n in zip(before, remaining())]
     good = all(count > 0 for count in used)
-    text = f"shots left went down by {used[0]} on card 1 and {used[1]} on card 2 after 5 photos"
+    text = f"shots left went down by {used[0]} on card 1 and {used[1]} on card 2"
     results.append(a.result(a.OK if good else a.LOOK, "Both cards are written", text))
     session.record("dark", results)
 
@@ -172,12 +216,17 @@ def expose(session, name, aperture, target=0.35, **settings):
     """Finds a shutter speed that makes the wall mid-bright, and returns that photo."""
     import numpy as np
 
-    speed = nearest_speed(1 / 30)
+    # The last exposure in the same light tells what this one needs.
+    known = session.data.get("light", {}).get(name.split("-")[0])
+    speed = nearest_speed(known * float(aperture) ** 2 if known else 1 / 30)
     for _ in range(4):
         photo = session.shoot(name, aperture=aperture, iso=100, shutter_speed=speed, **settings)
         frame = load(photo[0])
         level = float(np.percentile(frame[::7, ::7], 90))
         if 0.15 <= level <= 0.7:
+            light = seconds_of(speed) / float(aperture) ** 2 * target / level
+            session.data.setdefault("light", {})[name.split("-")[0]] = light
+            session.save()
             return frame, speed
         # A nearly white photo hides how bright the wall is, so go down in big steps.
         factor = 1 / 16 if level > 0.7 else target / max(level, 0.002)
@@ -185,27 +234,38 @@ def expose(session, name, aperture, target=0.35, **settings):
         if following == speed:
             break
         speed = following
-    raise Stop(f"the wall is too {'dark' if level < 0.15 else 'bright'} at f/{aperture}: change the light")
+    raise Stop(f"the subject is too {'dark' if level < 0.15 else 'bright'} at f/{aperture}: change the light")
+
+
+def averaged(session, name, first, speed, aperture):
+    """In a full check, adds two photos to lower the noise."""
+    if session.kind != "full":
+        return first
+    more = session.shoot(name, 2, aperture=aperture, iso=100, shutter_speed=speed)
+    return (first + load(more[0]) + load(more[1])) / 3
 
 
 def flat(session):
     import analysis as a
+    import numpy as np
 
     narrow, slow = expose(session, "flat", 16)
-    wide, quick = expose(session, "flat", 2.8)
-    expected = 2 * math.log2(16 / 2.8) + math.log2(seconds_of(quick) / seconds_of(slow))
+    narrow = averaged(session, "flat", narrow, slow, 16)
+    np.save(session.folder / "flat.npy", narrow)
+    if session.kind == "dust":
+        session.record("flat", [])
+        return
+    widest = min(ask("explain", "aperture")["choices"], key=float)
+    wide, quick = expose(session, "flat", widest)
+    expected = 2 * math.log2(16 / float(widest)) + math.log2(seconds_of(quick) / seconds_of(slow))
     results = [a.shading(wide, narrow), a.aperture_accuracy(wide, narrow, expected)]
     results.append(a.dead_pixels([wide, narrow]))
     # Same light in less time, so that the shutter moves as a narrow slit.
     gain = seconds_of(quick) / (1 / 2000)
     isos = [c for c in ask("explain", "iso")["choices"] if c.isdigit() and 100 <= int(c) <= 12800]
     iso = min(isos, key=lambda c: abs(math.log2(int(c) / (100 * gain))))
-    fast = session.shoot("flat", 3, aperture=2.8, iso=iso, shutter_speed="1/2000")
+    fast = session.shoot("flat", 3, aperture=widest, iso=iso, shutter_speed="1/2000")
     results.append(a.shutter([load(p) for p in fast], wide))
-    # The first photos may have been trials: keep the one that was used.
-    import numpy as np
-
-    np.save(session.folder / "flat.npy", narrow)
     session.record("flat", results)
 
 
@@ -216,27 +276,57 @@ def flat_moved(session):
     kept = session.folder / "flat.npy"
     if not kept.exists():
         raise Stop("run `flat` first")
-    second, _ = expose(session, "flat-moved", 16)
+    second, speed = expose(session, "flat-moved", 16)
+    second = averaged(session, "flat-moved", second, speed, 16)
     outcome, spots, marks = a.dust(np.load(kept), second)
     picture(spots, session.folder / "dust.png", marks)
     session.record("flat-moved", [outcome])
 
 
-def sharp(session):
-    import analysis as a
+def zoom_now():
+    return (prop("Zoom Distance") or 0) / 1000
 
-    focus = {"focus_mode": "af-s", "focus_area": "center"}
-    _, speed = expose(session, "sharp", 2.8, 0.25, **focus)
-    wide = {"aperture": 2.8, "iso": 100, "shutter_speed": speed}
-    focused = [load(p) for p in session.shoot("sharp", 3, **wide, **focus)]
-    results = [a.autofocus(focused)]
-    # Manual focus keeps the distance autofocus found, for all four photos.
-    wide = [load(p) for p in session.shoot("sharp", 2, **wide)]
-    slower = nearest_speed(seconds_of(speed) * (8 / 2.8) ** 2)
-    narrow = session.shoot("sharp", 2, aperture=8, iso=100, shutter_speed=slower)
-    narrow = [load(p) for p in narrow]
-    results.append(a.lens(wide, narrow))
-    session.record("sharp", results)
+
+def zoom(target):
+    """Waits until the person has turned the zoom ring to `target` mm."""
+    print(f"Turn the zoom ring to {target} mm. Watching for 60 seconds.", flush=True)
+    end, steady = time.monotonic() + 60, 0
+    while time.monotonic() < end:
+        now = zoom_now()
+        steady = steady + 1 if abs(now / target - 1) <= 0.03 else 0
+        if steady >= 4:
+            print(f"Good: {now:.0f} mm.")
+            return
+        time.sleep(0.3)
+    raise Stop(f"the lens is at {zoom_now():.0f} mm instead of {target} mm")
+
+
+def lens(session, focal):
+    """Photographs the chart at one zoom. Says how to move the camera if needed."""
+    import analysis as a
+    import chart
+
+    now = zoom_now()
+    if now and abs(now / focal - 1) > 0.05:
+        raise Stop(f"the lens is at {now:.0f} mm: use `zoom {focal}` first")
+    widest = min(ask("explain", "aperture")["choices"], key=float)
+    name = f"lens-{focal}"
+    frame, speed = expose(session, name, widest, 0.45, focus_mode="af-s", focus_area="center")
+    green = a.planes(frame)[1]
+    found = chart.locate(green)
+    moves = chart.guide(found, green.shape, focal)
+    if moves:
+        raise Stop("the camera is not in the right place yet: " + "; ".join(moves))
+    # Manual focus keeps the distance autofocus found, for all these photos.
+    shots = {}
+    raw = None
+    for aperture in (widest, "4", "5.6", "8") if session.kind == "full" else (widest, "8"):
+        slower = nearest_speed(seconds_of(speed) * (float(aperture) / float(widest)) ** 2)
+        pair = session.shoot(name, 2, aperture=aperture, iso=100, shutter_speed=slower)
+        frames = [load(p) for p in pair]
+        shots[aperture] = [a.planes(frame)[1] for frame in frames]
+        raw = frames[0]
+    session.record(name, a.lens(shots, chart.windows(found, green.shape), raw, focal))
 
 
 def dial(session, step):
@@ -264,7 +354,9 @@ def note(session, status, title, text):
     import analysis as a
 
     seen = [n for n in session.data["steps"].get("seen", []) if n["title"] != title]
-    session.record("seen", [*seen, a.result(status, title, text)])
+    session.data["steps"]["seen"] = [*seen, a.result(status, title, text, "seen by you")]
+    session.save()
+    print("Noted.")
 
 
 def picture(image, path, marks=()):
@@ -282,27 +374,42 @@ def picture(image, path, marks=()):
     drawing.save(path)
 
 
+def previous(session):
+    """The latest finished check made with the same lens."""
+    for folder in sorted(HOME.glob("20*"), reverse=True):
+        if folder.name < session.folder.name and (folder / "report.md").exists():
+            data = json.loads((folder / "results.json").read_text())
+            if data.get("lens") == session.data.get("lens"):
+                return data
+    return None
+
+
 def finish(session):
-    lines = [f"# Camera check, {session.folder.name[:10]}", "", f"Lens: {session.data.get('lens')}", ""]
-    for step in [*ORDER, "seen"]:
-        if step not in session.data["steps"]:
-            lines.append(f"- not done: {step}")
-        for item in session.data["steps"].get(step, []):
-            lines.append(f"- **{item['status']}** {item['title']}: {item['text']}")
-    lines += ["", f"{session.data.get('photos', 0)} test photos are on the cards; delete them on the camera."]
+    import advice
+
+    order = session.order()
+    done = [step for step in order if step in session.data["steps"]]
+    missing = [step for step in order if step not in done]
+    text = advice.report(session.folder.name, session.data, previous(session), done, missing)
     report = session.folder / "report.md"
-    report.write_text("\n".join(lines) + "\n")
+    report.write_text(text)
     (session.folder / "flat.npy").unlink(missing_ok=True)
     (HOME / "current").unlink()
-    print(report.read_text())
+    print(text)
     print(f"Report: {report}")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     steps = parser.add_subparsers(dest="step", required=True)
-    for name in ("selftest", "start", *ORDER, "status", "finish"):
+    for name in ("selftest", "dark", "flat", "flat-moved", "front-dial", "rear-dial", "status", "finish"):
         steps.add_parser(name)
+    begin = steps.add_parser("start", help="begin a check")
+    begin.add_argument("kind", choices=KINDS, help="; ".join(f"{k}: {v}" for k, v in KINDS.items()))
+    printed = steps.add_parser("chart", help="write the test chart to print")
+    printed.add_argument("file", type=Path)
+    for name in ("zoom", "lens"):
+        steps.add_parser(name).add_argument("focal", type=int)
     seen = steps.add_parser("note", help="add something the person saw")
     seen.add_argument("status", choices=["ok", "look", "problem"])
     seen.add_argument("title")
@@ -312,7 +419,7 @@ def main():
         "dark": dark,
         "flat": flat,
         "flat-moved": flat_moved,
-        "sharp": sharp,
+        "lens": lambda session: lens(session, options.focal),
         "front-dial": lambda session: dial(session, "front-dial"),
         "rear-dial": lambda session: dial(session, "rear-dial"),
         "finish": finish,
@@ -323,12 +430,21 @@ def main():
 
         return 0 if all([selftest.main(), simulate.main()]) else 1
     if options.step == "start":
-        start()
+        start(options.kind)
+    elif options.step == "chart":
+        import chart
+
+        chart.make(options.file)
+        print(f"Wrote {options.file}: instructions and five sheets, A4")
+    elif options.step == "zoom":
+        zoom(options.focal)
     elif options.step == "note":
         note(current(), options.status, options.title, options.text)
     elif options.step == "status":
         session = current()
-        print(session.folder, json.dumps(session.data["steps"], indent=2))
+        print(f"{session.kind} check in {session.folder}")
+        for step in session.order():
+            print(f"- {step}: {'done' if step in session.data['steps'] else 'to do'}")
     else:
         actions[options.step](current())
     return 0

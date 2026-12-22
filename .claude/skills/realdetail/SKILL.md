@@ -6,10 +6,18 @@ description: Tests a connected Sony camera and lens for faults and dirt - stuck 
 # Camera check
 
 A guided check. The script changes the mode and settings, takes photos, measures them,
-and writes a report. The person only does what needs hands.
+and says what to do about what it finds. The person only does what needs hands.
 
-Built for the Sony A7R V with an f/2.8 lens. The camera must be on USB in Remote Shooting
-mode. Needs `uv`.
+Built for the Sony A7R V. The camera must be on USB in Remote Shooting mode. Needs `uv`.
+
+| Kind | For | Photos | Time |
+|---|---|---|---|
+| `dust` | Does the sensor need cleaning? | about 3 | 3 minutes |
+| `lens` | A new lens, or one in doubt | about 45 | 30 minutes |
+| `quick` | A regular check | about 25 | 15 minutes |
+| `full` | Everything, with more photos and every zoom | about 70 | 45 minutes |
+
+Choose the kind from what the person says, or ask.
 
 ## How to guide the person
 
@@ -40,25 +48,44 @@ Run from the repository root. `CHECK` stands for
 `uv run -q .claude/skills/camera-check/scripts/check.py`.
 
 First, without the person: `cargo build --release` and `CHECK selftest`. Stop if the
-self-test fails. Tell the person it takes about 25 photos and around 15 minutes, and that
-the photos stay on their cards.
+self-test fails. Say how many photos it takes and that they stay on the cards. Then
+`CHECK start KIND` lists the steps of that kind. Do them in order:
 
-| | Ask the person to | Then run |
+| Step | Ask the person to | Then run |
 |---|---|---|
-| 1 | Put the lens cap on, in a bright room. If `start` says so: turn the lens ring marked with f-numbers to A. | `CHECK start`, then `CHECK dark` (about 2 minutes) |
-| 2 | Take the cap off. Zoom to 50 mm. Set the camera on a table, close to a plain white wall lit evenly by daylight, lamps off. Turn the focus ring so the wall is blurred. | `CHECK flat` |
-| 3 | Point it at another part of the wall, a little to the side. | `CHECK flat-moved` |
-| 4 | Put it on a table or tripod, square to a flat wall full of detail, such as bricks or a full bookshelf, 2 to 3 m away. Do not touch it during the photos. | `CHECK sharp` |
-| 5 | When told, turn the front dial a few clicks. Then the same for the rear dial. | `CHECK front-dial`, then `CHECK rear-dial`, each in the background: it watches for 60 seconds, so say "now" once it runs |
-| 6 | Answer the questions below. | `CHECK note ok\|look\|problem "TITLE" "WHAT THEY SAW"` for each |
-| 7 | Nothing. | `CHECK finish` |
+| `dark` | Put the lens cap on, in a bright room. | `CHECK dark` |
+| `flat` | Take the cap off. Zoom to about 50 mm. Set the camera close to a plain white wall in daylight, lamps off. Turn the focus ring so the wall is blurred. | `CHECK flat` |
+| `flat-moved` | Point it at another part of the wall, a little to the side. | `CHECK flat-moved` |
+| `lens-MM` | See "The chart" below. | `CHECK zoom MM`, then `CHECK lens MM` |
+| `front-dial`, `rear-dial` | When told, turn that dial a few clicks. | `CHECK front-dial` or `rear-dial` in the background: it watches for 60 seconds, so say "now" once it runs |
+| `seen` | Answer the questions below. | `CHECK note ok\|look\|problem "TITLE" "WHAT THEY SAW"` for each |
+| end | Nothing. | `CHECK finish` |
 
 If a command prints `stopped:`, it says why. Explain it simply, have it fixed, and run
 the same step again. Steps can be skipped; the report lists what was not done.
 If `start` says a check is already running, use `CHECK status` and offer to continue with
 the steps that are missing.
 
-### Questions for step 6
+**When a step finds something, run it again once** after checking the setup. Only what
+appears twice is marked as sure, and only then does the script give the final advice.
+
+### The chart
+
+`CHECK chart FILE.pdf` writes the chart: a page of instructions and five A4 sheets. Have
+it printed and hung before starting a check with `lens` steps. It can stay up.
+
+For each zoom:
+
+1. Run `CHECK zoom MM` in the background and ask the person to turn the zoom ring slowly.
+   It stops by itself at the right place. Tell them.
+2. Ask them to put the tripod straight in front of the middle sheet, lens as high as its
+   disc, at this distance: 24 mm: 1.1 m. 35 mm: 1.6 m. 50 mm: 2.2 m. 70 mm: 3.1 m. For
+   others: 4.4 cm for each mm.
+3. Run `CHECK lens MM`. It takes one photo and either measures, or says how far to move
+   the tripod and which way. Pass that on, wait, and run it again.
+4. Nobody touches the camera or walks by while it takes photos.
+
+### Questions for `seen`
 
 Ask one at a time:
 
@@ -76,15 +103,16 @@ facing down, in a clean room; look at the gold contacts for dirt.
 
 ## Reading the results
 
-- `ok`: nothing found. `look`: repeat or watch it. `problem`: repeat the step once; only
-  if it comes back, suggest service.
-- The limits are practical starting points, not Sony's service limits. Say so, and never
-  call a part broken from one measurement.
+- `ok`: nothing found. `look`: small or uncertain. `problem`: clear. `unknown`: the setup
+  was not good enough, so it says nothing about the camera.
+- "Sure" means far from the limit, or seen twice. "Probably" means close to it.
+- The limits are practical starting points, not Sony's service limits. Say so.
 - The camera may correct some bad pixels even in RAW files.
-- Lamps cause fake shutter faults. A tilted camera causes fake soft corners.
-- The autofocus check compares repeated photos of a still subject only. It says nothing
-  about tracking, and image stabilization is not tested.
+- Lamps cause fake shutter faults, and a curled sheet causes a fake soft corner.
+- Dust is on the sensor only if it stays in place when the camera points elsewhere.
+- Not tested: autofocus precision and tracking, stabilization, burst and video.
 - `dust.png` circles the spots, and `light-leak.png` is boosted so much that a healthy
   camera also shows a pattern.
 
-Finish with a short summary: what is fine, what to watch, what to do about it.
+`finish` compares with the last check of the same lens. End with a short summary: what to
+do now, what to watch, and what is fine.
