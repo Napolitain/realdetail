@@ -5,8 +5,8 @@ description: Tests a connected Sony camera and lens for faults and dirt - stuck 
 
 # Camera check
 
-A guided check. The script changes settings, takes photos, measures them, writes a
-report and puts the settings back. The person only does what needs hands.
+A guided check. The script changes the mode and settings, takes photos, measures them,
+and writes a report. The person only does what needs hands.
 
 Built for the Sony A7R V with an f/2.8 lens. The camera must be on USB in Remote Shooting
 mode. Needs `uv`.
@@ -15,7 +15,7 @@ mode. Needs `uv`.
 
 - One step per message. Say exactly what to do with their hands, in short plain words,
   and where the button or ring is. Then stop and wait until they say it is done.
-- Never ask them to change a setting that the script can change.
+- Never ask them to change the mode or any setting: the script does it from the computer.
 - After each step, give the result in one or two sentences, then the next step.
 - Look at the pictures the script saves before you describe what they show.
 
@@ -25,8 +25,10 @@ mode. Needs `uv`.
   firmware, service modes, unknown operations or deleting files from the cards.
 - Never suggest touching the sensor. For dust, suggest the camera's own Cleaning Mode and
   a hand blower, then a professional cleaning.
-- **Always run `finish`, even if the person stops early or a step fails.** It restores
-  the settings saved by `start`. The dial must be on M, as it was at `start`.
+- Each series of photos uses temporary settings that `cdb` puts back by itself, so the
+  person may pause between steps. If `cdb` says some settings may not be back, tell the
+  person which ones and fix that before anything else.
+- Always run `finish`, even if the person stops early. It writes the report.
 - Reports and photos stay in `~/.cdb/checks`. Do not commit or upload them.
 
 ## Steps
@@ -40,13 +42,13 @@ the photos stay on their cards.
 
 | | Ask the person to | Then run |
 |---|---|---|
-| 1 | Turn the mode dial to M. Turn the ring on the lens marked with f-numbers to A. Lens cap on, in a bright room. | `CHECK start`, then `CHECK dark` (about 2 minutes) |
+| 1 | Put the lens cap on, in a bright room. If `start` says so: turn the lens ring marked with f-numbers to A. | `CHECK start`, then `CHECK dark` (about 2 minutes) |
 | 2 | Take the cap off. Zoom to 50 mm. Set the camera on a table, close to a plain white wall lit evenly by daylight, lamps off. Turn the focus ring so the wall is blurred. | `CHECK flat` |
 | 3 | Point it at another part of the wall, a little to the side. | `CHECK flat-moved` |
 | 4 | Put it on a table or tripod, square to a flat wall full of detail, such as bricks or a full bookshelf, 2 to 3 m away. Do not touch it during the photos. | `CHECK sharp` |
-| 5 | When told, turn the front dial, then the rear dial, a few clicks each. | `CHECK controls` in the background: it watches for 40 seconds, so say "now" once it runs |
+| 5 | When told, turn the front dial a few clicks. Then the same for the rear dial. | `CHECK front-dial`, then `CHECK rear-dial`, each in the background: it watches for 60 seconds, so say "now" once it runs |
 | 6 | Answer the questions below. | `CHECK note ok\|look\|problem "TITLE" "WHAT THEY SAW"` for each |
-| 7 | Leave the dial on M until told. | `CHECK finish`, then say they can turn the dial back |
+| 7 | Nothing. | `CHECK finish` |
 
 If a command prints `stopped:`, it says why. Explain it simply, have it fixed, and run
 the same step again. Steps can be skipped; the report lists what was not done.

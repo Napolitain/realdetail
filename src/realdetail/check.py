@@ -16,20 +16,23 @@ from pathlib import Path
 
 HOME = Path.home() / ".cdb" / "checks"
 REPO = Path(__file__).resolve().parents[4]
-ORDER = ["dark", "flat", "flat-moved", "sharp", "controls"]
-# Settings that would hide faults or change between photos.
-PLAIN = [
-    "file-format=raw",
-    "slot-recording=both",
-    "drive=single",
-    "interval=off",
-    "flash-compensation=0",
-    "long-exposure-nr=off",
-    "silent=off",
-    "shutter-type=mechanical",
-    "aps-c=off",
-    "steadyshot=off",
-]
+ORDER = ["dark", "flat", "flat-moved", "sharp", "front-dial", "rear-dial"]
+# Used for every photo. The first lets shutter speed and aperture be set; the others
+# would hide faults or change between photos. `cdb` puts them all back afterwards.
+PLAIN = {
+    "mode": "manual",
+    "file-format": "raw",
+    "slot-recording": "both",
+    "drive": "single",
+    "interval": "off",
+    "long-exposure-nr": "off",
+    "silent": "off",
+    "shutter-type": "mechanical",
+    "aps-c": "off",
+    "steadyshot": "off",
+    "focus-mode": "manual",
+}
+DIALS = ["aperture", "shutter-speed", "exposure-compensation", "iso"]
 
 
 class Stop(Exception):
@@ -42,7 +45,7 @@ def cdb(*arguments, seconds=60):
     )
     if not binary:
         raise Stop("cdb is not built: run `cargo build --release` in the repository")
-    done = subprocess.run([binary, *arguments], capture_output=True, text=True, timeout=seconds)
+    done = subprocess.run([binary, *arguments], capture_output=True, text=True, timeout=seconds, check=False)
     if done.returncode:
         raise Stop(f"cdb {arguments[0]}: {done.stderr.strip() or done.stdout.strip()}")
     return done.stdout
@@ -59,25 +62,6 @@ def value(name):
 def prop(name):
     found = ask("props", name)
     return found[0]["current"] if found else None
-
-
-def change(*assignments):
-    """Sets what the camera accepts now, and returns what it does not."""
-    refused = []
-    for assignment in assignments:
-        name, wanted = assignment.split("=", 1)
-        if value(name) != wanted:
-            try:
-                cdb("set", assignment)
-            except Stop as problem:
-                refused.append(f"{assignment} ({problem})")
-    return refused
-
-
-def require(*assignments):
-    refused = change(*assignments)
-    if refused:
-        raise Stop("the camera did not accept " + "; ".join(refused))
 
 
 def seconds_of(speed):
@@ -104,11 +88,13 @@ class Session:
         for item in results:
             print(f"[{item['status']}] {item['title']}: {item['text']}")
 
-    def shoot(self, name, count=1):
-        """Takes photos and returns their paths. Autofocus photos may take a second try."""
+    def shoot(self, name, count=1, **settings):
+        """Takes photos with temporary settings and returns their paths."""
         folder = self.folder / name
         before = set(folder.glob("*"))
-        cdb("shoot", str(folder), "--count", str(count), seconds=60 + 45 * count)
+        chosen = PLAIN | {key.replace("_", "-"): value for key, value in settings.items()}
+        pairs = [f"{key}={value}" for key, value in chosen.items()]
+        cdb("shoot", str(folder), "--count", str(count), "--with", *pairs, seconds=90 + 45 * count)
         taken = sorted(set(folder.glob("*")) - before)
         raw = [path for path in taken if path.suffix.lower() == ".arw"]
         if len(raw) != count:
@@ -140,33 +126,22 @@ def current():
     return Session(Path(link.read_text().strip()))
 
 
-def manual():
-    if value("mode") != "manual":
-        raise Stop("turn the mode dial on top of the camera to M")
-
-
 def start():
     link = HOME / "current"
     if link.exists():
         raise Stop(f"a check is already running in {link.read_text().strip()}: use `finish` first")
-    manual()
     battery = prop("Total Battery Remaining")
     if battery is not None and 0 <= battery < 30:
         raise Stop(f"the battery is at {battery}%: charge it first")
-    if ask("get", "aperture")["aperture"]["access"] != "rw":
+    if ask("get", "aperture")["aperture"]["access"] != "rw" and value("mode") == "aperture-priority":
         raise Stop("aperture is locked: turn the ring on the lens to A")
     folder = HOME / datetime.now().strftime("%Y-%m-%d-%H%M%S")
     folder.mkdir(parents=True)
-    cdb("config", "save", str(folder / "before.toml"))
     session = Session(folder)
     session.data["lens"] = prop("Lens Model Name")
     session.save()
     link.write_text(str(folder))
-    refused = change(*PLAIN)
-    require("file-format=raw", "long-exposure-nr=off")
     print(f"Ready. Lens: {session.data['lens']}. Battery: {battery}%. Folder: {folder}")
-    for item in refused:
-        print(f"Note: could not set {item}")
 
 
 def remaining():
@@ -176,14 +151,12 @@ def remaining():
 def dark(session):
     import analysis as a
 
-    require("focus-mode=manual", "iso=100", "shutter-speed=1/125")
     before = remaining()
-    short = [load(p) for p in session.shoot("dark", 2)]
+    short = [load(p) for p in session.shoot("dark", 2, iso=100, shutter_speed="1/125")]
     if max(float(frame.mean()) for frame in short) > 0.01:
         raise Stop("light is reaching the sensor: put the lens cap on")
     results = [a.banding(short), a.noise(short)]
-    require("iso=1600", "shutter-speed=10s")
-    long = [load(p) for p in session.shoot("dark", 3)]
+    long = [load(p) for p in session.shoot("dark", 3, iso=1600, shutter_speed="10s")]
     leak, glow = a.light_leak(long)
     picture(glow, session.folder / "light-leak.png")
     results += [a.hot_pixels(long), leak]
@@ -195,15 +168,14 @@ def dark(session):
     session.record("dark", results)
 
 
-def expose(session, name, aperture, iso, target=0.35):
+def expose(session, name, aperture, target=0.35, **settings):
     """Finds a shutter speed that makes the wall mid-bright, and returns that photo."""
     import numpy as np
 
-    require(f"aperture={aperture}", f"iso={iso}")
     speed = nearest_speed(1 / 30)
     for _ in range(4):
-        require(f"shutter-speed={speed}")
-        frame = load(session.shoot(name)[0])
+        photo = session.shoot(name, aperture=aperture, iso=100, shutter_speed=speed, **settings)
+        frame = load(photo[0])
         level = float(np.percentile(frame[::7, ::7], 90))
         if 0.15 <= level <= 0.7:
             return frame, speed
@@ -219,9 +191,8 @@ def expose(session, name, aperture, iso, target=0.35):
 def flat(session):
     import analysis as a
 
-    require("focus-mode=manual")
-    narrow, slow = expose(session, "flat", 16, 100)
-    wide, quick = expose(session, "flat", 2.8, 100)
+    narrow, slow = expose(session, "flat", 16)
+    wide, quick = expose(session, "flat", 2.8)
     expected = 2 * math.log2(16 / 2.8) + math.log2(seconds_of(quick) / seconds_of(slow))
     results = [a.shading(wide, narrow), a.aperture_accuracy(wide, narrow, expected)]
     results.append(a.dead_pixels([wide, narrow]))
@@ -229,8 +200,8 @@ def flat(session):
     gain = seconds_of(quick) / (1 / 2000)
     isos = [c for c in ask("explain", "iso")["choices"] if c.isdigit() and 100 <= int(c) <= 12800]
     iso = min(isos, key=lambda c: abs(math.log2(int(c) / (100 * gain))))
-    require(f"iso={iso}", "shutter-speed=1/2000")
-    results.append(a.shutter([load(p) for p in session.shoot("flat", 3)], wide))
+    fast = session.shoot("flat", 3, aperture=2.8, iso=iso, shutter_speed="1/2000")
+    results.append(a.shutter([load(p) for p in fast], wide))
     # The first photos may have been trials: keep the one that was used.
     import numpy as np
 
@@ -245,7 +216,7 @@ def flat_moved(session):
     kept = session.folder / "flat.npy"
     if not kept.exists():
         raise Stop("run `flat` first")
-    second, _ = expose(session, "flat-moved", 16, 100)
+    second, _ = expose(session, "flat-moved", 16)
     outcome, spots, marks = a.dust(np.load(kept), second)
     picture(spots, session.folder / "dust.png", marks)
     session.record("flat-moved", [outcome])
@@ -254,37 +225,38 @@ def flat_moved(session):
 def sharp(session):
     import analysis as a
 
-    require("focus-mode=af-s", "focus-area=center")
-    _, _ = expose(session, "sharp", 2.8, 100, 0.25)
-    focused = [load(p) for p in session.shoot("sharp", 3)]
+    focus = {"focus_mode": "af-s", "focus_area": "center"}
+    _, speed = expose(session, "sharp", 2.8, 0.25, **focus)
+    wide = {"aperture": 2.8, "iso": 100, "shutter_speed": speed}
+    focused = [load(p) for p in session.shoot("sharp", 3, **wide, **focus)]
     results = [a.autofocus(focused)]
     # Manual focus keeps the distance autofocus found, for all four photos.
-    require("focus-mode=manual")
-    wide = [load(p) for p in session.shoot("sharp", 2)]
-    speed = seconds_of(value("shutter-speed"))
-    require("aperture=8", f"shutter-speed={nearest_speed(speed * (8 / 2.8) ** 2)}")
-    narrow = [load(p) for p in session.shoot("sharp", 2)]
+    wide = [load(p) for p in session.shoot("sharp", 2, **wide)]
+    slower = nearest_speed(seconds_of(speed) * (8 / 2.8) ** 2)
+    narrow = session.shoot("sharp", 2, aperture=8, iso=100, shutter_speed=slower)
+    narrow = [load(p) for p in narrow]
     results.append(a.lens(wide, narrow))
     session.record("sharp", results)
 
 
-def controls(session):
+def dial(session, step):
+    """Waits for the person to turn a dial, then undoes what it changed."""
     import analysis as a
 
-    names = {"aperture": "front dial", "shutter-speed": "rear dial"}
-    first = {name: value(name) for name in names}
-    moved = set()
-    print("Watching the dials for 40 seconds.", flush=True)
-    end = time.monotonic() + 40
-    while time.monotonic() < end and len(moved) < len(names):
-        now = ask("get", *names)
-        moved |= {name for name in names if now[name]["value"] != first[name]}
+    saved = session.folder / "before-dial.toml"
+    cdb("config", "save", str(saved))
+    first = {name: value(name) for name in DIALS}
+    print("Watching for 60 seconds.", flush=True)
+    end, moved = time.monotonic() + 60, []
+    while time.monotonic() < end and not moved:
         time.sleep(0.3)
-    results = []
-    for name, dial in names.items():
-        text = f"{name} {'changed' if name in moved else 'did not change'}"
-        results.append(a.result(a.OK if name in moved else a.LOOK, dial.capitalize(), text))
-    session.record("controls", results)
+        now = ask("get", *DIALS)
+        moved = [name for name in DIALS if now[name]["value"] != first[name]]
+    time.sleep(3)  # Let the person stop turning.
+    cdb("config", "apply", str(saved))
+    text = f"{', '.join(moved) or 'nothing'} changed"
+    title = step.replace("-", " ").capitalize()
+    session.record(step, [a.result(a.OK if moved else a.LOOK, title, text)])
 
 
 def note(session, status, title, text):
@@ -311,12 +283,6 @@ def picture(image, path, marks=()):
 
 
 def finish(session):
-    manual()
-    before = str(session.folder / "before.toml")
-    cdb("config", "apply", before)
-    left = cdb("config", "diff", before).strip()
-    if left != "nothing to change":
-        raise Stop(f"some settings are not back yet:\n{left}")
     lines = [f"# Camera check, {session.folder.name[:10]}", "", f"Lens: {session.data.get('lens')}", ""]
     for step in [*ORDER, "seen"]:
         if step not in session.data["steps"]:
@@ -329,7 +295,7 @@ def finish(session):
     (session.folder / "flat.npy").unlink(missing_ok=True)
     (HOME / "current").unlink()
     print(report.read_text())
-    print(f"All settings are back as they were. Report: {report}")
+    print(f"Report: {report}")
 
 
 def main():
@@ -347,7 +313,8 @@ def main():
         "flat": flat,
         "flat-moved": flat_moved,
         "sharp": sharp,
-        "controls": controls,
+        "front-dial": lambda session: dial(session, "front-dial"),
+        "rear-dial": lambda session: dial(session, "rear-dial"),
         "finish": finish,
     }
     if options.step == "selftest":
@@ -362,10 +329,7 @@ def main():
         session = current()
         print(session.folder, json.dumps(session.data["steps"], indent=2))
     else:
-        session = current()
-        if options.step not in ("finish",):
-            manual()
-        actions[options.step](session)
+        actions[options.step](current())
     return 0
 
 

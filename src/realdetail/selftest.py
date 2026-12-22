@@ -1,9 +1,8 @@
 """Checks the measurements on made-up photos with and without planted faults."""
 
+import analysis as a
 import numpy as np
 from scipy import ndimage
-
-import analysis as a
 
 SHAPE = (1600, 2400)
 
