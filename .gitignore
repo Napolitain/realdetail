@@ -1,3 +1,5 @@
 /target/
 lcov.info
 mutants.out*/
+.DS_Store
+__pycache__/
