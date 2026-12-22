@@ -1,6 +1,7 @@
 """Runs every step of the check on a made-up camera, so that no real photos are needed."""
 
 import contextlib
+import functools
 import io
 import json
 import re
@@ -15,9 +16,13 @@ import numpy as np
 from scipy import ndimage
 
 SHAPE = (1600, 2400)
-WALL = 0.66  # mm for each pixel of the drawn wall
+FINE = 2  # points drawn across each pixel
+WALL = 0.33  # mm for each pixel of the drawn wall
 SPEEDS = "30s 15s 10s 8s 4s 2s 1s 0.5s 1/4 1/8 1/15 1/30 1/60 1/125 1/250 1/500 1/1000 1/2000 1/4000"
 ISOS = "auto 100 200 400 800 1600 3200 6400 12800"
+
+
+pause = time.sleep  # The real one: steps below run without waiting.
 
 
 def draw_wall():
@@ -25,8 +30,8 @@ def draw_wall():
     from PIL import Image
 
     size = tuple(round(side / WALL) for side in chart.SHEET)
-    page = np.asarray(Image.fromarray(chart.sheet(6)).resize(size, Image.Resampling.BOX)) / 255
-    wall = np.full((round(1300 / WALL), round(1900 / WALL)), 0.9)
+    page = np.asarray(Image.fromarray(chart.sheet(9)).resize(size, Image.Resampling.BOX)) / 255
+    wall = np.full((round(1300 / WALL), round(1900 / WALL)), 0.9, np.float32)
     for x, y in ((-1, -1), (1, -1), (-1, 1), (1, 1), (0, 0)):
         row = round((650 + y * chart.SPAN[1] / 2) / WALL) - page.shape[0] // 2
         column = round((950 + x * chart.SPAN[0] / 2) / WALL) - page.shape[1] // 2
@@ -37,8 +42,9 @@ def draw_wall():
 class Camera:
     """Answers like `cdb`, and draws photos of a scene when they are read."""
 
-    def __init__(self, dust=False, light=100.0, soft=()):
+    def __init__(self, dust=False, light=100.0, soft=(), blur=0.35, shaky=False, hunting=False):
         self.dust, self.light, self.soft = dust, light, soft
+        self.blur, self.shaky, self.hunting = blur, shaky, hunting
         self.settings = {"aperture": "2.8", "shutter-speed": "1/60", "iso": "auto"}
         self.settings |= {"exposure-compensation": "0", "mode": "aperture-priority"}
         self.scene, self.photos, self.left, self.turn = "dark", [], 1000, None
@@ -58,7 +64,7 @@ class Camera:
                 self.turn = None
             return json.dumps({n: {"value": self.settings[n], "access": "rw"} for n in words[1:]})
         if words[0] == "explain":
-            lists = {"shutter-speed": SPEEDS, "iso": ISOS, "aperture": "2.8 4 5.6 8 16 22"}
+            lists = {"shutter-speed": SPEEDS, "iso": ISOS, "aperture": "2.8 4 5.6 8 11 16 22"}
             return json.dumps({"choices": lists[words[1]].split()})
         if words[0] == "props" and words[1] == "Lens Model Name":
             return json.dumps([{"current": "FE 24-70mm F2.8 GM II"}])
@@ -91,21 +97,34 @@ class Camera:
         level = self.light * seconds * int(taken["iso"]) / 100 / stop**2
         image = np.zeros(SHAPE) if taken["scene"] == "dark" else np.full(SHAPE, level)
         if taken["scene"] == "chart":
-            image = image * self.view(taken["place"], taken["focal"])
-            image = ndimage.gaussian_filter(image, 0.9 if stop < 4 else 0.7)
-            if taken["focal"] in self.soft and stop < 4:
-                image[1000:, 1500:] = ndimage.gaussian_filter(image[1000:, 1500:], 2.5)
+            missed = self.hunting and taken["focus-mode"] == "af-s" and int(Path(path).stem) % 3 == 0
+            blur = 1.5 if missed else self.blur * (1.2 if stop < 4 else 1)
+            misaligned = taken["focal"] in self.soft and stop < 4
+            image = image * self.photo(tuple(taken["place"]), taken["focal"], blur, misaligned)
         if self.dust and stop > 11:
             distance = np.hypot(*(np.mgrid[0:1600, 0:2400] - np.array([400, 500])[:, None, None]))
             image = image * (1 - 0.06 * np.exp(-((distance / 16) ** 4)))
         return np.minimum(image + self.random.normal(0, 0.002, SHAPE), 1).astype(np.float32)
 
 
+    @functools.lru_cache(maxsize=4)  # noqa: B019 (cameras are few and short-lived)
+    def photo(self, place, focal, blur, misaligned):
+        """The wall through a lens. Each pixel averages the light on its area."""
+        fine = ndimage.gaussian_filter(self.view(place, focal), blur * FINE)
+        if misaligned:
+            part = fine[1000 * FINE :, 1500 * FINE :]
+            part[:] = ndimage.gaussian_filter(part, 1.2 * FINE)
+        if self.shaky:
+            fine = ndimage.uniform_filter1d(fine, 5 * FINE, axis=1)
+        return fine.reshape(SHAPE[0], FINE, SHAPE[1], FINE).mean((1, 3))
+
+    @functools.lru_cache(maxsize=1)  # noqa: B019
     def view(self, place, focal):
         """The wall as seen from the tripod, pointed at the middle sheet."""
         x, y, z = place
-        scale = focal / chart.SENSOR * SHAPE[1]
-        v, u = np.mgrid[0 : SHAPE[0], 0 : SHAPE[1]] - np.array([SHAPE[0] / 2, SHAPE[1] / 2])[:, None, None]
+        height, width = SHAPE[0] * FINE, SHAPE[1] * FINE
+        scale = focal / chart.SENSOR * width
+        v, u = np.mgrid[0:height, 0:width].astype(np.float32) - np.float32([height / 2, width / 2])[:, None, None]
         aside, tilt = np.arctan2(-x, z), np.arctan2(-y, np.hypot(x, z))
         down, ahead = v * np.cos(tilt) + scale * np.sin(tilt), scale * np.cos(tilt) - v * np.sin(tilt)
         right, ahead = u * np.cos(aside) + ahead * np.sin(aside), ahead * np.cos(aside) - u * np.sin(aside)
@@ -157,11 +176,11 @@ def photograph_chart(camera, session, focal):
     raise AssertionError(f"never in place at {focal} mm: {camera.place}")
 
 
-def walk(camera, kind, again=()):
+def walk(camera, kind, again=(), zooms=()):
     """Goes through a check as a person would. Returns results, report and moves."""
     check.cdb, check.load = camera.cdb, camera.load
     check.time.sleep = lambda _: None
-    check.start(kind)
+    check.start(kind, zooms)
     session = check.current()
     moves = [0]
     for step in session.order():
@@ -187,15 +206,16 @@ def walk(camera, kind, again=()):
 
 def run(cases):
     """Runs checks one after the other in one home, so later ones see earlier ones."""
-    wait, lines, passed = time.sleep, [], True
+    lines, passed = [], True
     with tempfile.TemporaryDirectory() as home:
         check.HOME = Path(home)
         for number, (name, kind, options, again, expected, phrase) in enumerate(cases):
             if number:
-                wait(1)  # Checks are named by the second.
+                pause(1)  # Checks are named by the second.
+            zooms = options.pop("zooms", ())
             camera = Camera(**options)
             with contextlib.redirect_stdout(io.StringIO()):
-                results, report, moves = walk(camera, kind, again)
+                results, report, moves = walk(camera, kind, again, zooms)
             wrong = {title for title, item in results.items() if item["status"] != "ok"}
             good = wrong == expected and phrase in report and "Not done" not in report
             good = good and not (Path(home) / "current").exists()
@@ -217,6 +237,12 @@ def main():
             ("dust only, clean", "dust", {}, (), set(), "Nothing. No faults"),
             ("dust only, later", "dust", {"dust": True}, (), dusty, "worse than last time"),
         ],
+    ]
+    whole = {f"Sharpness at {zoom} mm" for zoom in (24, 70)}
+    groups += [
+        [("equally soft lens", "sharpness", {"blur": 1.1, "zooms": (24, 70)}, (), whole, "Repeat")],
+        [("shaky tripod", "sharpness", {"shaky": True, "zooms": (24, 70)}, (), whole, "not steady")],
+        [("missed focus", "sharpness", {"hunting": True, "zooms": (50,)}, (), {"Autofocus at 50 mm"}, "MTF50")],
     ]
     with ProcessPoolExecutor(max_workers=3) as pool:
         results = list(pool.map(run, groups))

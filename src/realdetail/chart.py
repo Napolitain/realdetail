@@ -11,6 +11,7 @@ from scipy import ndimage, signal
 
 SHEET = (297, 210)  # mm
 SPAN = (1200, 800)  # mm between disc centres
+SQUARE, TILT, EDGE = 44, 5, 7  # mm and degrees: tilted squares, and how much to use beside an edge
 DISC, RING = 15, 25  # mm, radii of the black disc and the white ring around it
 FILLED = 0.76  # share of the photo's width that SPAN should take
 SENSOR = 35.7  # mm
@@ -22,7 +23,6 @@ def sheet(dots_per_mm=300 / 25.4):
     random = np.random.default_rng(1)
     width, height = (round(side * dots_per_mm) for side in SHEET)
     page = np.full((height, width), 255, np.uint8)
-    ys, xs = np.mgrid[0:height, 0:width]
     margin = 8 * dots_per_mm
     for size, count in ((5, 500), (2.5, 2500), (1.2, 9000), (0.6, 30000), (0.35, 60000)):
         radius = size * dots_per_mm / 2
@@ -34,10 +34,29 @@ def sheet(dots_per_mm=300 / 25.4):
             y = int(random.uniform(margin + reach, height - margin - reach))
             part = page[y - reach : y + reach + 1, x - reach : x + reach + 1]
             part[dot] = 255 * int(random.integers(0, 2))
-    distance = np.hypot(ys - height / 2, xs - width / 2) / dots_per_mm
-    page[distance < RING] = 255
-    page[distance < DISC] = 0
+    draw_shapes(page, dots_per_mm)
     return page
+
+
+def draw_shapes(page, dots_per_mm):
+    """The disc that shows the position, and two tilted squares that measure sharpness."""
+    height, width = page.shape
+    angle = math.radians(TILT)
+    reach = round(40 * dots_per_mm)
+    for side in (-95, 0, 95):
+        x, y = width / 2 + side * dots_per_mm, height / 2
+        left, top = round(x) - reach, round(y) - reach
+        part = page[top : top + 2 * reach, left : left + 2 * reach]
+        rows, columns = np.mgrid[top : top + 2 * reach, left : left + 2 * reach].astype(np.float32)
+        rows, columns = (rows + 0.5 - y) / dots_per_mm, (columns + 0.5 - x) / dots_per_mm
+        if side:
+            right = columns * math.cos(angle) + rows * math.sin(angle)
+            down = rows * math.cos(angle) - columns * math.sin(angle)
+            size, inner, outer = np.maximum(np.abs(right), np.abs(down)), SQUARE / 2, SQUARE / 2 + 9
+        else:
+            size, inner, outer = np.hypot(rows, columns), DISC, RING
+        part[size < outer] = 255
+        part[size < inner] = 0
 
 
 def instructions():
@@ -72,14 +91,17 @@ def instructions():
 def make(path):
     from PIL import Image, ImageDraw
 
-    pages = [instructions()]
-    plain = Image.fromarray(sheet())
+    pages = [instructions().resize((7016, 4960))]
+    # Printed edges must be finer than the photo's pixels, so draw the shapes at 600 dpi.
+    fine = sheet().repeat(2, axis=0).repeat(2, axis=1)
+    draw_shapes(fine, 600 / 25.4)
+    plain = Image.fromarray(fine)
     for name in NAMES:
         page = plain.copy()
         text = f"cdb camera check: {name.upper()}. Print at 100% (actual size). This side up."
-        ImageDraw.Draw(page).text((120, 20), text, fill=0, font_size=44)
+        ImageDraw.Draw(page).text((240, 40), text, fill=0, font_size=88)
         pages.append(page.convert("1"))
-    pages[0].save(path, save_all=True, append_images=pages[1:], resolution=300)
+    pages[0].save(path, save_all=True, append_images=pages[1:], resolution=600)
 
 
 def template(radius):

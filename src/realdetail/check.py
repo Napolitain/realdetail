@@ -21,6 +21,7 @@ KINDS = {
     "quick": "sensor, dust and the lens at both ends of its zoom",
     "full": "everything, with more photos and every zoom",
     "lens": "a lens you just bought or doubt",
+    "sharpness": "only how sharp the lens and camera are together",
     "dust": "only whether the sensor needs cleaning",
 }
 # Used for every photo. The first lets shutter speed and aperture be set; the others
@@ -94,6 +95,8 @@ class Session:
 
     def zooms(self):
         """Focal lengths to test, from the lens name, such as 24-70mm or 85mm."""
+        if self.data.get("zooms"):
+            return self.data["zooms"]
         named = re.search(r"(\d+)(?:-(\d+))?mm", self.data.get("lens") or "")
         if not named:
             return []
@@ -110,6 +113,7 @@ class Session:
             "quick": ["dark", "flat", "flat-moved", *lens, "seen"],
             "full": ["dark", "flat", "flat-moved", *lens, "front-dial", "rear-dial", "seen"],
             "lens": ["flat", *lens, "seen"],
+            "sharpness": lens,
             "dust": ["flat", "flat-moved"],
         }[self.kind]
 
@@ -164,7 +168,7 @@ def current():
     return Session(Path(link.read_text().strip()))
 
 
-def start(kind):
+def start(kind, zooms=()):
     link = HOME / "current"
     if link.exists():
         raise Stop(f"a check is already running in {link.read_text().strip()}: use `finish` first")
@@ -176,7 +180,7 @@ def start(kind):
     folder = HOME / datetime.now().strftime("%Y-%m-%d-%H%M%S")
     folder.mkdir(parents=True)
     session = Session(folder)
-    session.data |= {"kind": kind, "lens": prop("Lens Model Name")}
+    session.data |= {"kind": kind, "zooms": list(zooms), "lens": prop("Lens Model Name")}
     session.save()
     link.write_text(str(folder))
     print(f"Ready. Lens: {session.data['lens']}. Battery: {battery}%. Folder: {folder}")
@@ -305,28 +309,42 @@ def lens(session, focal):
     """Photographs the chart at one zoom. Says how to move the camera if needed."""
     import analysis as a
     import chart
+    import sharpness
 
     now = zoom_now()
     if now and abs(now / focal - 1) > 0.05:
         raise Stop(f"the lens is at {now:.0f} mm: use `zoom {focal}` first")
     widest = min(ask("explain", "aperture")["choices"], key=float)
     name = f"lens-{focal}"
-    frame, speed = expose(session, name, widest, 0.45, focus_mode="af-s", focus_area="center")
+    focus = {"focus_mode": "af-s", "focus_area": "center"}
+    frame, speed = expose(session, name, widest, 0.45, **focus)
     green = a.planes(frame)[1]
     found = chart.locate(green)
     moves = chart.guide(found, green.shape, focal)
     if moves:
         raise Stop("the camera is not in the right place yet: " + "; ".join(moves))
-    # Manual focus keeps the distance autofocus found, for all these photos.
-    shots = {}
-    raw = None
-    for aperture in (widest, "4", "5.6", "8") if session.kind == "full" else (widest, "8"):
+
+    def measure(paths):
+        return [sharpness.measure(load(path), found) for path in paths]
+
+    # Focus again for each photo: the best one shows the lens, the spread the autofocus.
+    again = session.shoot(name, 1, aperture=widest, iso=100, shutter_speed=speed, **focus)
+    again += session.shoot(name, 1, aperture=widest, iso=100, shutter_speed=speed, **focus)
+    focused = [sharpness.measure(frame, found), *measure(again)]
+    # Manual focus keeps the last distance; smaller apertures forgive small errors.
+    others = {}
+    for aperture in ("8",) if session.kind == "quick" else ("4", "5.6", "8", "11"):
         slower = nearest_speed(seconds_of(speed) * (float(aperture) / float(widest)) ** 2)
         pair = session.shoot(name, 2, aperture=aperture, iso=100, shutter_speed=slower)
-        frames = [load(p) for p in pair]
-        shots[aperture] = [a.planes(frame)[1] for frame in frames]
-        raw = frames[0]
-    session.record(name, a.lens(shots, chart.windows(found, green.shape), raw, focal))
+        others[aperture] = measure(pair)
+    fringes = a.color_fringes(load(pair[0]), chart.windows(found, green.shape))
+    limits = {aperture: sharpness.limit(aperture, frame.shape[1]) for aperture in (widest, *others)}
+    results, table = a.lens(focused, others, limits, fringes, focal)
+    session.data.setdefault("sharpness", {})[str(focal)] = {
+        "limits": {aperture: round(value, 1) for aperture, value in limits.items()},
+        "measured": table,
+    }
+    session.record(name, results)
 
 
 def dial(session, step):
@@ -406,6 +424,7 @@ def main():
         steps.add_parser(name)
     begin = steps.add_parser("start", help="begin a check")
     begin.add_argument("kind", choices=KINDS, help="; ".join(f"{k}: {v}" for k, v in KINDS.items()))
+    begin.add_argument("--zoom", type=int, nargs="+", default=[], help="only these focal lengths")
     printed = steps.add_parser("chart", help="write the test chart to print")
     printed.add_argument("file", type=Path)
     for name in ("zoom", "lens"):
@@ -430,7 +449,7 @@ def main():
 
         return 0 if all([selftest.main(), simulate.main()]) else 1
     if options.step == "start":
-        start(options.kind)
+        start(options.kind, options.zoom)
     elif options.step == "chart":
         import chart
 

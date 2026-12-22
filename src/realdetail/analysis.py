@@ -195,26 +195,11 @@ def shutter(frames, reference):
 
 # The printed chart
 
+ALL_CORNERS = ["top left", "top right", "bottom left", "bottom right"]
+
 
 def band(image, fine, coarse):
     return ndimage.gaussian_filter(image, fine) - ndimage.gaussian_filter(image, coarse)
-
-
-def sharpness(first, second):
-    """Fine detail relative to coarse detail, leaving out noise. Also how well the two
-    photos of one place match, which is low if the camera moved."""
-    fine, coarse = [], []
-    for frame in (first, second):
-        plane = frame / float(frame.mean())
-        for bands, low, high in ((fine, 0.7, 1.6), (coarse, 5, 10)):
-            part = band(plane, low, high)[12:-12, 12:-12]
-            bands.append(part - part.mean())
-    shared = float((fine[0] * fine[1]).mean())
-    own = float(np.sqrt((fine[0] ** 2).mean() * (fine[1] ** 2).mean()))
-    rough = float((coarse[0] * coarse[1]).mean())
-    if own <= 0 or rough <= 0:
-        return 0.0, 0.0
-    return float(np.sqrt(max(shared, 0) / rough)), shared / own
 
 
 def shift_between(first, second):
@@ -244,34 +229,75 @@ def color_fringes(raw, windows):
     return far
 
 
-def lens(shots, windows, raw, zoom):
-    """Judges a lens at one zoom from pairs of chart photos, given as {aperture: pair}."""
-    table, match = {}, []
-    for aperture, pair in shots.items():
-        measures = {name: sharpness(pair[0][w], pair[1][w]) for name, w in windows.items()}
-        table[str(aperture)] = {name: round(value, 4) for name, (value, _) in measures.items()}
-        match += [same for _, same in measures.values()]
-    title = f"Corners at {zoom} mm"
-    # At a wide aperture a corner may truly have no detail, but not in the centre.
-    steady = [sharpness(pair[0][windows["centre"]], pair[1][windows["centre"]])[1] for pair in shots.values()]
-    if min(steady) < 0.3:
-        return [unknown(title, "the photos are not clear enough, or the camera moved")]
-    corner = [name for name in windows if name != "centre"]
-    gaps = []
-    for aperture, values in table.items():
-        usual = float(np.median([values[name] for name in corner]))
-        worst = min(corner, key=values.get)
-        gaps.append((1 - values[worst] / usual if usual else 0.0, worst, aperture))
-    gap, worst, aperture = max(gaps)
-    text = f"the {worst} is the softest corner, {gap * 100:.0f}% below the usual corner at f/{aperture}"
-    outcomes = [measured(title, text, gap, 0.25, 0.5, sharpness=table)]
+def level(sides):
+    """One sharpness from the sideways and the up and down one."""
+    return float(np.sqrt(sides[0] * sides[1]))
 
-    narrow = table[max(table, key=float)]
-    wide = table[min(table, key=float)]
-    loss = 1 - wide["centre"] / narrow["centre"]
-    text = f"the centre has {max(loss, 0) * 100:.0f}% less fine detail wide open than at f/{max(table, key=float)}"
-    outcomes.append(measured(f"Centre at {zoom} mm", text, max(loss, 0), 0.4, 0.65))
-    far = color_fringes(raw, windows)
-    text = f"colours are up to {max(far.values()):.1f} pixels apart in the corners, before correction"
-    outcomes.append(measured(f"Colour fringes at {zoom} mm", text, max(far.values()), 5, 10, **far))
-    return outcomes
+
+def lens(focused, others, limits, fringes, zoom):
+    """Judges lens and sensor at one zoom, from the MTF50 of chart photos.
+
+    `focused` holds photos at the widest aperture, each focused again; `others` maps
+    narrower apertures to their photos; `limits` maps every aperture to what a perfect
+    lens would reach. Returns results and a table of {aperture: {place: MTF50}}.
+    """
+    widest, narrowest = min(limits, key=float), max(limits, key=float)
+    everything = [*focused, *(photo for photos in others.values() for photo in photos)]
+    if any("centre" not in photo for photo in everything):
+        return [unknown(f"Sharpness at {zoom} mm", "the squares on the middle sheet are not clear enough")], {}
+    uneven = float(np.median([abs(np.log2(p["centre"][0] / p["centre"][1])) for p in everything]))
+    if uneven > 0.5:
+        text = "photos are blurred in one direction: the camera or the wall moved, or the tripod is not steady"
+        return [unknown(f"Sharpness at {zoom} mm", text)], {}
+
+    # The best focused photo shows what the lens can do.
+    centres = [level(photo["centre"]) for photo in focused]
+    photos = {widest: [focused[int(np.argmax(centres))]]} | others
+    table = {}
+    for aperture, taken in photos.items():
+        names = set.intersection(*(set(photo) for photo in taken))
+        table[aperture] = {n: round(float(np.mean([level(p[n]) for p in taken])), 1) for n in sorted(names)}
+    outcomes = []
+
+    best = max(table, key=lambda aperture: table[aperture]["centre"])
+    reached = {aperture: table[aperture]["centre"] / limits[aperture] for aperture in table}
+    text = (
+        f"the centre is sharpest at f/{best}: {table[best]['centre']:.0f} line pairs per mm, "
+        f"{reached[best] * 100:.0f}% of what physics allows; f/{widest}: {table[widest]['centre']:.0f}"
+    )
+    title = f"Sharpness at {zoom} mm"
+    if max(reached.values()) > 1.1:
+        return [unknown(title, "sharper than physically possible, so the measurement went wrong")], {}
+    outcomes.append(measured(title, text, 1 - max(reached.values()), 0.4, 0.6, best=table[best]["centre"]))
+
+    loss = max(1 - table[widest]["centre"] / table[best]["centre"], 0)
+    text = f"the centre is {loss * 100:.0f}% softer at f/{widest} than at f/{best}"
+    outcomes.append(measured(f"Wide open at {zoom} mm", text, loss, 0.4, 0.65))
+
+    corner = [name for name in table[narrowest] if name != "centre"]
+    if len(corner) < 4 or any(len(values) < 5 for values in table.values()):
+        # A corner too soft to measure at all is itself a finding, unless all are.
+        lost = {name for values in table.values() for name in ALL_CORNERS if name not in values}
+        text = f"no clear edges in the {', '.join(sorted(lost))}: very soft, or the sheet is badly lit or curled"
+        outcomes.append(unknown(f"Corners at {zoom} mm", text))
+    else:
+        gaps = []
+        for aperture, values in table.items():
+            worst = min(corner, key=values.get)
+            gaps.append((1 - values[worst] / float(np.median([values[n] for n in corner])), worst, aperture))
+        gap, worst, aperture = max(gaps)
+        text = f"the {worst} is the softest corner, {gap * 100:.0f}% below the usual corner at f/{aperture}"
+        outcomes.append(measured(f"Corners at {zoom} mm", text, gap, 0.2, 0.4))
+        values = table[narrowest]
+        drop = max(1 - float(np.median([values[n] for n in corner])) / values["centre"], 0)
+        text = f"the usual corner is {drop * 100:.0f}% softer than the centre at f/{narrowest}"
+        outcomes.append(measured(f"All corners at {zoom} mm", text, drop, 0.45, 0.7))
+
+    missed = 1 - min(centres) / max(centres)
+    text = f"of {len(centres)} photos, the worst focused is {missed * 100:.0f}% softer than the best"
+    outcomes.append(measured(f"Autofocus at {zoom} mm", text, missed, 0.2, 0.45))
+    if fringes:
+        far = max(fringes.values())
+        text = f"colours are up to {far:.1f} pixels apart in the corners, before correction"
+        outcomes.append(measured(f"Colour fringes at {zoom} mm", text, far, 5, 10, **fringes))
+    return outcomes, table

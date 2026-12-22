@@ -27,8 +27,14 @@ def corners(item):
 ADVICE = {
     "Dust on the sensor": dust,
     "Corners at": corners,
-    "Centre at": "Check that the front glass is clean and has no filter, then repeat. If it stays, have the "
-    "lens checked.",
+    "Sharpness at": "Wipe the front glass, remove any filter, check that the prints are crisp, then repeat. If it "
+    "stays, try another lens: if that one is sharp, have this lens checked.",
+    "Wide open at": "Many lenses are softer wide open. If it is a new lens and photos disappoint you, compare with "
+    "another copy. Otherwise use a slightly smaller aperture for fine detail.",
+    "All corners at": "Common at wide zooms and close distances. Use f/8 when corners matter. If it is much worse "
+    "than at your other zooms, have the lens checked.",
+    "Autofocus at": "Repeat in brighter light. If it stays, clean the lens contacts with a dry cloth, and check for "
+    "a lens or camera update from Sony. Then ask Sony service.",
     "Colour fringes at": "Turn on Chromatic Aberration Compensation (Auto) or correct it when editing. If only "
     "one corner is bad, treat it like a soft corner.",
     "Stuck bright pixels": "Run Pixel Mapping in the camera's menu with the lens cap on, then repeat. "
@@ -82,6 +88,22 @@ def changed(item, old):
     return ""
 
 
+def tables(data, previous):
+    """Sharpness at every place and aperture, with the change since last time."""
+    lines, places = [], ["centre", "top left", "top right", "bottom left", "bottom right"]
+    for zoom, entry in data.get("sharpness", {}).items():
+        old = (previous or {}).get("sharpness", {}).get(zoom, {}).get("measured", {})
+        lines += ["", f"### Sharpness of lens and sensor at {zoom} mm", ""]
+        lines += ["MTF50 in line pairs per mm; higher is sharper.", ""]
+        lines += [f"| | {' | '.join(places)} | perfect lens | centre last time |", "|---" * 8 + "|"]
+        for aperture, values in entry["measured"].items():
+            cells = [f"{values[place]:.0f}" if place in values else "-" for place in places]
+            before = old.get(aperture, {}).get("centre")
+            cells += [f"{entry['limits'][aperture]:.0f}", f"{before:.0f}" if before else ""]
+            lines.append(f"| f/{aperture} | {' | '.join(cells)} |")
+    return lines
+
+
 def report(name, data, previous, done, missing):
     """The whole report as Markdown, most useful part first."""
     items = [item for step in done for item in data["steps"][step]]
@@ -98,6 +120,7 @@ def report(name, data, previous, done, missing):
     for item in items:
         change = changed(item, old.get(item["title"]))
         lines.append(f"| {item['status']} | {item['title']} | {item['text']} | {item['sure']} | {change} |")
+    lines += tables(data, previous)
     if missing:
         lines += ["", f"Not done: {', '.join(missing)}."]
     lines += [

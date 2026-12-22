@@ -1,6 +1,6 @@
 ---
 name: camera-check
-description: Tests a connected Sony camera and lens for faults and dirt - stuck or dead pixels, light leaks, banding, sensor dust, uneven corners, soft lens corners, autofocus, shutter, dials, memory cards and visible damage. Use when the user asks to test, check, inspect or diagnose their camera, lens or sensor, or asks whether it is faulty or dirty.
+description: Measures how sharp a lens and camera are together (MTF50 from slanted edges), and tests a connected Sony camera and lens for faults and dirt - soft or misaligned lenses, soft photos, missed focus, sensor dust, stuck or dead pixels, light leaks, banding, dark corners, shutter, dials, memory cards and visible damage. Use when the user wants to assess, measure or compare sharpness, asks why photos are soft or blurry or which aperture is sharpest, bought a new or used lens, asks whether to clean the sensor, or wants to test, check, inspect or diagnose their camera, lens or sensor.
 ---
 
 # Camera check
@@ -13,11 +13,13 @@ Built for the Sony A7R V. The camera must be on USB in Remote Shooting mode. Nee
 | Kind | For | Photos | Time |
 |---|---|---|---|
 | `dust` | Does the sensor need cleaning? | about 3 | 3 minutes |
-| `lens` | A new lens, or one in doubt | about 45 | 30 minutes |
+| `sharpness` | How sharp lens and camera are together; soft photos; the best aperture | about 12 for each zoom | 5 minutes for each zoom |
+| `lens` | A new lens, or one in doubt | about 55 | 35 minutes |
 | `quick` | A regular check | about 25 | 15 minutes |
-| `full` | Everything, with more photos and every zoom | about 70 | 45 minutes |
+| `full` | Everything, with more photos and every zoom | about 75 | 45 minutes |
 
-Choose the kind from what the person says, or ask.
+Choose the kind from what the person says, or ask. `--zoom 50` or `--zoom 24 70` after the
+kind limits it to those focal lengths, which suits a quick sharpness question.
 
 ## How to guide the person
 
@@ -85,6 +87,27 @@ For each zoom:
    the tripod and which way. Pass that on, wait, and run it again.
 4. Nobody touches the camera or walks by while it takes photos.
 
+### What sharpness tells
+
+`lens` steps measure MTF50 on slanted edges, as in ISO 12233: the finest lines, in line
+pairs per mm on the sensor, that keep half their contrast. It is always the lens and the
+sensor together. The report compares it with a perfect lens on the same sensor, which is
+limited by diffraction and the size of a pixel. For a 61 MP sensor that is about 127 at
+f/2.8, 97 at f/5.6 and 77 at f/8.
+
+| What the measurements show | Likely cause |
+|---|---|
+| One corner softer than the others | Misaligned lens, once a curled sheet is ruled out |
+| Soft everywhere, at every aperture | Dirty glass, a filter, blurry prints, or a poor lens |
+| Soft at the widest aperture only | Normal to a degree, otherwise focus or the lens |
+| Repeated autofocus photos differ | Autofocus, dim light or dirty lens contacts |
+| Blurred in one direction | Movement: the script says `unknown` and asks for a steadier setup |
+| Lower than last time in the same setup | Dirt, a knock, or wear |
+
+It cannot judge moving subjects, stabilization or far distances. Numbers from reviews use
+other setups and often sharpened files, so compare only with this script's own results.
+Print quality matters: use a laser printer or the best quality setting.
+
 ### Questions for `seen`
 
 Ask one at a time:
@@ -110,7 +133,7 @@ facing down, in a clean room; look at the gold contacts for dirt.
 - The camera may correct some bad pixels even in RAW files.
 - Lamps cause fake shutter faults, and a curled sheet causes a fake soft corner.
 - Dust is on the sensor only if it stays in place when the camera points elsewhere.
-- Not tested: autofocus precision and tracking, stabilization, burst and video.
+- Autofocus is only checked for repeating itself on a still chart. Not tested: tracking, stabilization, burst and video.
 - `dust.png` circles the spots, and `light-leak.png` is boosted so much that a healthy
   camera also shows a pattern.
 

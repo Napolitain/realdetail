@@ -1,8 +1,11 @@
 """Checks the measurements on made-up photos with and without planted faults."""
 
 import analysis as a
+import chart
 import numpy as np
+import sharpness
 from scipy import ndimage
+from scipy.special import erf
 
 SHAPE = (1600, 2400)
 
@@ -70,6 +73,24 @@ def main():
     check("good shutter", a.shutter([wall(0.40), wall(0.41)], plain), fine)
     check("uneven shutter", a.shutter([plain * (1 + 0.15 * y).astype(np.float32)] * 2, plain), bad)
     check("irregular shutter", a.shutter([wall(0.3), wall(0.4)], plain), bad)
+
+    # Sharpness: squares with an exactly known blur, drawn at the size of a real photo.
+    rows, columns = np.mgrid[0:400, 0:400].astype(float)
+    angle, half = np.radians(chart.TILT), chart.SQUARE * 3
+    right = (columns - 200.3) * np.cos(angle) + (rows - 199.6) * np.sin(angle)
+    down = (rows - 199.6) * np.cos(angle) - (columns - 200.3) * np.sin(angle)
+    for blur in (0.5, 0.8, 1.5, 2.5):
+
+        def side(distance, blur=blur):
+            return (erf((distance + half) / blur / 2**0.5) - erf((distance - half) / blur / 2**0.5)) / 2
+
+        image = 0.45 - 0.42 * side(right) * side(down) + random.normal(0, 0.005, rows.shape)
+        true = np.sqrt(np.log(2) / 2) / np.pi / blur
+        sides = sharpness.square(image, 204, 197, 6.0)
+        error = max(abs(value / true - 1) for direction in sides for value in direction)
+        checks.append(len(sides[0]) == len(sides[1]) == 2 and error < 0.05)
+        verdict = "pass" if checks[-1] else "FAIL"
+        print(f"{verdict}  sharpness of {true:.3f} cycles per pixel: at most {error * 100:.1f}% off")
 
     # Colour fringes: red moved by a known distance.
     texture = ndimage.gaussian_filter(random.normal(0, 1, (400, 600)), 1.5)

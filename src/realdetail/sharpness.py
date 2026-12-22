@@ -1,0 +1,133 @@
+"""Sharpness of lens and sensor together, from slanted edges as in ISO 12233.
+
+Values are MTF50: the finest lines, in line pairs per mm on the sensor, that keep half of
+their contrast. Only green pixels are used, undeveloped and unsharpened.
+"""
+
+import numpy as np
+from chart import EDGE, NAMES, SENSOR, SPAN, SQUARE, TILT
+
+STEP = 0.25  # pixels between points of the combined edge
+GREEN = 0.00055  # mm, wavelength
+
+
+def edge_mtf50(values, along, across):
+    """MTF50 in cycles per pixel of one edge, or None if it cannot be measured.
+
+    Each pixel has a position along and across the expected edge, in pixels.
+    """
+    reach = float(np.abs(across).max())
+    centre = np.zeros(1)
+    # Follow the edge, also when the lens bends it slightly. The second pass starts
+    # from the first, with the middle of the window on the edge.
+    for degree in (1, 2, 2):
+        offset = across - np.polyval(centre, along)
+        points = []
+        for part in np.array_split(np.argsort(along), 12):
+            near = np.abs(offset[part]) < reach * 0.7
+            profile = binned(values[part][near], offset[part][near], 1.0)
+            if profile is None:
+                return None
+            places, levels = profile
+            slope = np.gradient(levels) * np.hanning(len(levels))
+            if abs(slope.sum()) < 0.02:
+                return None
+            shift = float((slope * places).sum() / slope.sum())
+            middle = float(along[part].mean())
+            points.append((middle, np.polyval(centre, middle) + shift))
+        centre = np.polyfit(*np.transpose(points), degree)
+    offset = across - np.polyval(centre, along)
+    near = np.abs(offset) < reach * 0.7
+    profile = binned(values[near], offset[near], STEP)
+    if profile is None:
+        return None
+    places, levels = profile
+    spread = np.diff(levels)
+    middle = (places[1:] + places[:-1]) / 2
+    peak = middle[np.abs(np.convolve(spread, np.ones(5), "same")).argmax()]
+    window = np.cos(np.clip((middle - peak) / (reach * 0.6), -1, 1) * np.pi / 2) ** 2
+    spectrum = np.abs(np.fft.rfft(spread * window, 4096))
+    cycles = np.fft.rfftfreq(4096, STEP)
+    # Averaging into steps and taking differences blur a little: undo that.
+    contrast = spectrum / spectrum[0] / np.maximum(np.sinc(cycles * STEP) ** 2, 0.1)
+    below = int(np.argmax(contrast < 0.5))
+    if not 0 < below or cycles[below] > 1.2:
+        return None
+    high, low = contrast[below - 1], contrast[below]
+    return float(cycles[below - 1] + (high - 0.5) / (high - low) * (cycles[1] - cycles[0]))
+
+
+def binned(values, places, step):
+    """Averages values into steps of position; None if some steps are empty."""
+    if len(places) < 20:
+        return None
+    index = np.floor((places - places.min()) / step).astype(int)
+    count = np.bincount(index)
+    inner = slice(2, len(count) - 2)
+    if len(count) < 12 or (count[inner] == 0).any():
+        return None
+    mean = np.bincount(index, values)[inner] / count[inner]
+    return np.bincount(index, places)[inner] / count[inner], mean
+
+
+def green_pixels(raw, x, y, reach):
+    """Values and positions of the green pixels around a place."""
+    top, left = max(int(y - reach), 0), max(int(x - reach), 0)
+    part = raw[top : int(y + reach) + 1, left : int(x + reach) + 1]
+    rows, columns = np.mgrid[top : top + part.shape[0], left : left + part.shape[1]]
+    green = (rows + columns) % 2 == 1
+    return part[green].astype(float), columns[green].astype(float), rows[green].astype(float)
+
+
+def square(raw, x, y, scale):
+    """MTF50 of the four sides of a printed square: (sideways, up and down) lists."""
+    values, columns, rows = green_pixels(raw, x, y, (SQUARE / 2 + 6) * scale)
+    if len(values) < 1000:
+        return [], []
+    dark, bright = np.percentile(values, [10, 95])
+    if bright - dark < 0.05 or bright > 0.95:
+        return [], []
+    inside = values < (dark + bright) / 2
+    columns, rows = columns - columns[inside].mean(), rows - rows[inside].mean()
+    values = (values - dark) / (bright - dark)
+    angle = np.radians(TILT)
+    right, down = columns * np.cos(angle) + rows * np.sin(angle), rows * np.cos(angle) - columns * np.sin(angle)
+    sides = ([], [])
+    half, reach, length = SQUARE / 2 * scale, EDGE * scale, (SQUARE / 2 - 6) * scale
+    for direction, (across, along) in enumerate(((right, down), (down, right))):
+        for sign in (-1, 1):
+            distance = across * sign - half
+            near = (np.abs(distance) < reach) & (np.abs(along) < length)
+            found = edge_mtf50(values[near], along[near], distance[near])
+            if found:
+                sides[direction].append(found)
+    return sides
+
+
+def measure(raw, found):
+    """MTF50 at each sheet: {name: (sideways, up and down)} in line pairs per mm."""
+    per_mm = raw.shape[1] / SENSOR
+    # `found` counts pixels of one colour, which are two photo pixels apart.
+    corner = {name: 2 * np.array(found[name]) for name in NAMES}
+    along = (corner["top right"] - corner["top left"] + corner["bottom right"] - corner["bottom left"]) / 2
+    scale = float(np.hypot(*along)) / SPAN[0]
+    along = along / np.hypot(*along)
+    results = {}
+    for name in NAMES:
+        sides = ([], [])
+        for way in (-1, 1):
+            x, y = corner[name] + way * 95 * scale * along
+            for total, some in zip(sides, square(raw, x, y, scale), strict=True):
+                total += some
+        if min(map(len, sides)) >= 2:
+            results[name] = tuple(float(np.median(side)) * per_mm for side in sides)
+    return results
+
+
+def limit(aperture, width):
+    """MTF50 of a perfect lens on this sensor: only diffraction and the size of a pixel."""
+    per_mm = width / SENSOR
+    lines = np.linspace(1, 400, 4000)
+    x = np.minimum(lines * GREEN * float(aperture), 1)
+    contrast = 2 / np.pi * (np.arccos(x) - x * np.sqrt(1 - x**2)) * np.abs(np.sinc(lines / per_mm))
+    return float(lines[np.argmax(contrast < 0.5)])
