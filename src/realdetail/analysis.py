@@ -234,6 +234,13 @@ def level(sides):
     return float(np.sqrt(sides[0] * sides[1]))
 
 
+def sharpened(peaks, zoom):
+    """Tells software sharpening: it lifts contrast above that of large shapes."""
+    extra = max(float(np.median(peaks)) - 1, 0)
+    text = f"software raised the contrast of edges by {extra * 100:.0f}%"
+    return measured(f"Sharpened RAW at {zoom} mm", text, extra, 0.08, 0.25)
+
+
 def lens(focused, others, limits, fringes, zoom):
     """Judges lens and sensor at one zoom, from the MTF50 of chart photos.
 
@@ -263,16 +270,21 @@ def lens(focused, others, limits, fringes, zoom):
     reached = {aperture: table[aperture]["centre"] / limits[aperture] for aperture in table}
     text = (
         f"the centre is sharpest at f/{best}: {table[best]['centre']:.0f} line pairs per mm, "
-        f"{reached[best] * 100:.0f}% of what physics allows; f/{widest}: {table[widest]['centre']:.0f}"
+        f"{reached[best] * 100:.0f}% of what physics allows"
     )
+    if others:
+        text += f"; f/{widest}: {table[widest]['centre']:.0f}"
+    else:
+        text = text.replace("is sharpest at", "reaches, at")
     title = f"Sharpness at {zoom} mm"
     if max(reached.values()) > 1.1:
         return [unknown(title, "sharper than physically possible, so the measurement went wrong")], {}
     outcomes.append(measured(title, text, 1 - max(reached.values()), 0.4, 0.6, best=table[best]["centre"]))
 
-    loss = max(1 - table[widest]["centre"] / table[best]["centre"], 0)
-    text = f"the centre is {loss * 100:.0f}% softer at f/{widest} than at f/{best}"
-    outcomes.append(measured(f"Wide open at {zoom} mm", text, loss, 0.4, 0.65))
+    if others:
+        loss = max(1 - table[widest]["centre"] / table[best]["centre"], 0)
+        text = f"the centre is {loss * 100:.0f}% softer at f/{widest} than at f/{best}"
+        outcomes.append(measured(f"Wide open at {zoom} mm", text, loss, 0.4, 0.65))
 
     corner = [name for name in table[narrowest] if name != "centre"]
     if len(corner) < 4 or any(len(values) < 5 for values in table.values()):

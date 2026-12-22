@@ -1,13 +1,77 @@
 """Checks the measurements on made-up photos with and without planted faults."""
 
+import struct
+import tempfile
+from pathlib import Path
+
 import analysis as a
 import chart
 import numpy as np
+import phone
 import sharpness
 from scipy import ndimage
 from scipy.special import erf
 
 SHAPE = (1600, 2400)
+
+
+def write_dng(path, image, orientation):
+    """A small RAW file whose colours start with green, red, as some phones write them."""
+
+    def table(entries, start):
+        """One TIFF directory at `start`; long values follow it."""
+        room, body, extra = start + 2 + 12 * len(entries) + 4, b"", b""
+        for tag, kind, count, data in sorted(entries):
+            if len(data) > 4:
+                place = struct.pack("<I", room + len(extra))
+                extra += data + b"\0" * (len(data) % 2)
+            else:
+                place = data.ljust(4, b"\0")
+            body += struct.pack("<HHI", tag, kind, count) + place
+        return struct.pack("<H", len(entries)) + body + b"\0" * 4 + extra
+
+    def short(tag, *values):
+        return tag, 3, len(values), struct.pack(f"<{len(values)}H", *values)
+
+    def long(tag, value):
+        return tag, 4, 1, struct.pack("<I", value)
+
+    def ratio(tag, above, below):
+        return tag, 5, 1, struct.pack("<II", above, below)
+
+    height, width = image.shape
+    matrix = b"".join(struct.pack("<ii", v, 1) for v in (1, 0, 0, 0, 1, 0, 0, 0, 1))
+    model = b"Made up\0"
+    main = [long(254, 0), long(256, width), long(257, height), short(258, 16), short(259, 1), short(262, 32803)]
+    main += [(271, 2, 8, model), (272, 2, 8, model), long(273, 4096), short(274, orientation), short(277, 1)]
+    main += [long(278, height), long(279, image.size * 2), long(34665, 2048), short(33421, 2, 2)]
+    main += [(33422, 1, 4, bytes([1, 0, 2, 1])), (50706, 1, 4, bytes([1, 4, 0, 0])), (50708, 2, 8, model)]
+    main += [short(50714, 64), short(50717, 1023), (50721, 10, 9, matrix)]
+    about = [ratio(33437, 169, 100), ratio(37386, 817, 100), short(41989, 35)]
+    data = (b"II*\0" + struct.pack("<I", 8) + table(main, 8)).ljust(2048, b"\0")
+    data = (data + table(about, 2048)).ljust(4096, b"\0")
+    path.write_bytes(data + image.astype("<u2").tobytes())
+
+
+def reads_raw(orientation):
+    """Whether a RAW file comes back upright, from red, and with the right brightness."""
+    # Green 0.5, red 0.8, blue 0.2, and one dark corner to tell which way is up.
+    image = np.full((600, 800), 0.5)
+    image[0::2, 1::2], image[1::2, 0::2] = 0.8, 0.2
+    image[:100, :100] = 0
+    with tempfile.TemporaryDirectory() as folder:
+        path = Path(folder) / "photo.dng"
+        write_dng(path, np.round(64 + image * 959), orientation)
+        frame, about = phone.load(path)
+    dark = frame[:40, :40] if orientation == 1 else frame[-40:, -40:]
+    middle = frame[300:400, 300:400]
+    colours = [middle[r::2, c::2].mean() for r, c in ((0, 0), (0, 1), (1, 0), (1, 1))]
+    return (
+        bool(np.allclose(colours, [0.8, 0.5, 0.5, 0.2], atol=0.002))
+        and abs(float(dark.mean())) < 0.002
+        and about["aperture"] == "1.69"
+        and abs(about["sensor"] - 8.08) < 0.01
+    )
 
 
 def main():
@@ -98,5 +162,8 @@ def main():
     shift = a.shift_between(1 + 0.1 * texture, 1 + 0.1 * moved)
     checks.append(bool(np.allclose(shift, (-0.8, 0.3), atol=0.08)))
     print(f"{'pass' if checks[-1] else 'FAIL'}  shift between colours: {shift.round(2)} of (-0.8, 0.3)")
+    for orientation, way in ((1, "upright"), (3, "upside down")):
+        checks.append(reads_raw(orientation))
+        print(f"{'pass' if checks[-1] else 'FAIL'}  phone RAW file, {way}")
     print(f"{sum(checks)} of {len(checks)} passed")
     return all(checks)

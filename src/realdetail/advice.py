@@ -52,9 +52,23 @@ ADVICE = {
 }
 
 
+PHONE = {
+    "Sharpness at": "Wipe the lens, take the phone out of its case, check that the prints are crisp, then repeat. "
+    "If it stays, the lens or the phone's software is the limit.",
+    "Corners at": "Wipe the lens and check that the sheet in that corner is flat and evenly lit. If it stays within "
+    "the return period, exchange the phone.",
+    "All corners at": "Common on phones, above all on the widest lens. Keep what matters away from the corners.",
+    "Autofocus at": "Repeat in brighter light, and lock the focus on the middle sheet.",
+    "Colour fringes at": "The phone corrects this in its JPEG photos. Correct it when editing RAW files.",
+    "Sharpened RAW at": "The sharpness above is flattered. Turn off Super RAW and use plain RAW in Pro mode. "
+    "If it stays, compare only with this phone.",
+}
+
+
 def action(item):
     """What to do about a result; empty if nothing."""
-    found = next((text for start, text in ADVICE.items() if item["title"].startswith(start)), None)
+    advice = PHONE if item.get("phone") else ADVICE
+    found = next((text for start, text in advice.items() if item["title"].startswith(start)), None)
     if item["status"] == "unknown":
         return f"Fix the setup and repeat: {item['text']}."
     if item["title"] == "Dust on the sensor":
@@ -101,6 +115,10 @@ def tables(data, previous):
             before = old.get(aperture, {}).get("centre")
             cells += [f"{entry['limits'][aperture]:.0f}", f"{before:.0f}" if before else ""]
             lines.append(f"| f/{aperture} | {' | '.join(cells)} |")
+        centres = [values["centre"] for values in entry["measured"].values()]
+        if centres and entry.get("height"):
+            whole = max(centres) * entry["height"]
+            lines += ["", f"At best {whole:.0f} line pairs per picture height: compare this between cameras."]
     return lines
 
 
@@ -123,6 +141,10 @@ def report(name, data, previous, done, missing):
     lines += tables(data, previous)
     if missing:
         lines += ["", f"Not done: {', '.join(missing)}."]
+    if data.get("kind") == "phone":
+        lines += ["", "This is the lens, the sensor and any processing the phone does to its RAW files.", ""]
+        lines += [f"{data.get('photos', 0)} test photos are on the phone; delete them there."]
+        return "\n".join(lines) + "\n"
     lines += [
         "",
         "Next: a dust check before a trip or after changing lenses often, and a full check about once a year.",

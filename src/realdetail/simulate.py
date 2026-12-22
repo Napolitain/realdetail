@@ -13,6 +13,7 @@ from pathlib import Path
 import chart
 import check
 import numpy as np
+import phone
 from scipy import ndimage
 
 SHAPE = (1600, 2400)
@@ -41,6 +42,8 @@ def draw_wall():
 
 class Camera:
     """Answers like `cdb`, and draws photos of a scene when they are read."""
+
+    shape, sensor, barrel = SHAPE, chart.SENSOR, 0.0
 
     def __init__(self, dust=False, light=100.0, soft=(), blur=0.35, shaky=False, hunting=False):
         self.dust, self.light, self.soft = dust, light, soft
@@ -112,19 +115,21 @@ class Camera:
         """The wall through a lens. Each pixel averages the light on its area."""
         fine = ndimage.gaussian_filter(self.view(place, focal), blur * FINE)
         if misaligned:
-            part = fine[1000 * FINE :, 1500 * FINE :]
+            part = fine[self.shape[0] * 5 // 8 * FINE :, self.shape[1] * 5 // 8 * FINE :]
             part[:] = ndimage.gaussian_filter(part, 1.2 * FINE)
         if self.shaky:
             fine = ndimage.uniform_filter1d(fine, 5 * FINE, axis=1)
-        return fine.reshape(SHAPE[0], FINE, SHAPE[1], FINE).mean((1, 3))
+        return fine.reshape(self.shape[0], FINE, self.shape[1], FINE).mean((1, 3))
 
     @functools.lru_cache(maxsize=1)  # noqa: B019
     def view(self, place, focal):
         """The wall as seen from the tripod, pointed at the middle sheet."""
         x, y, z = place
-        height, width = SHAPE[0] * FINE, SHAPE[1] * FINE
-        scale = focal / chart.SENSOR * width
+        height, width = self.shape[0] * FINE, self.shape[1] * FINE
+        scale = focal / self.sensor * width
         v, u = np.mgrid[0:height, 0:width].astype(np.float32) - np.float32([height / 2, width / 2])[:, None, None]
+        bent = 1 + self.barrel * (u**2 + v**2) / (width / 2) ** 2
+        v, u = v * bent, u * bent
         aside, tilt = np.arctan2(-x, z), np.arctan2(-y, np.hypot(x, z))
         down, ahead = v * np.cos(tilt) + scale * np.sin(tilt), scale * np.cos(tilt) - v * np.sin(tilt)
         right, ahead = u * np.cos(aside) + ahead * np.sin(aside), ahead * np.cos(aside) - u * np.sin(aside)
@@ -146,6 +151,56 @@ class Camera:
                 self.place[axis] += sign * 10 * float(told[1])
 
 
+class Phone(Camera):
+    """Answers like `adb`. Its widest lens bends lines, as in real RAW files."""
+
+    shape, sensor = (2400, 3200), 34.6  # Coarser than a real phone, which has 12 megapixels or more.
+
+    def __init__(self, raw=True, sharpen=0.0, **options):
+        super().__init__(**options)
+        self.raw, self.sharpen, self.files = raw, sharpen, {"/sdcard/DCIM/old one.dng": 5}
+
+    def adb(self, *words, seconds=60):
+        if words[0] == "devices":
+            return "List of devices attached\nABC\tdevice\n"
+        if words[:2] == ("shell", "getprop"):
+            return "Maker\n" if "manufacturer" in words[2] else "Model\n"
+        if words[:3] == ("shell", "input", "keyevent"):
+            self.photos.append(self.place)
+            suffix = "dng" if self.raw else "jpg"
+            self.files[f"/sdcard/DCIM/Camera/IMG {len(self.photos)}.{suffix}"] = 1000
+            return ""
+        if words[0] == "shell" and words[1].startswith("find "):
+            return "".join(f"{size} {path}\n" for path, size in self.files.items())
+        if words[0] == "pull" and words[1] in self.files:
+            Path(words[2]).write_text(json.dumps({"place": self.place, "focal": self.focal}))
+            return ""
+        raise AssertionError(f"unexpected adb command: {words}")
+
+    def open(self, path):
+        taken = json.loads(Path(path).read_text())
+        self.barrel = 0.12 if taken["focal"] < 20 else 0.0
+        image = 0.45 * self.photo(tuple(taken["place"]), taken["focal"], self.blur, taken["focal"] in self.soft)
+        image = image + self.sharpen * (image - ndimage.gaussian_filter(image, 1.5))
+        image = image + self.random.normal(0, 0.003, self.shape)
+        return image.astype(np.float32), {"aperture": "1.69", "focal": taken["focal"], "sensor": 9.8}
+
+
+def explains_missing_raw():
+    """Whether a phone that saves only JPEG photos leads to the right advice."""
+    phone.adb = Phone(raw=False).adb
+    clock, phone.time.sleep = iter(range(0, 10000, 5)), lambda _: None
+    normal, phone.time.monotonic = phone.time.monotonic, lambda: next(clock)
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):
+            phone.shoot(Path("unused"))
+    except phone.Stop as advice:
+        return "turn on RAW" in str(advice)
+    finally:
+        phone.time.monotonic, phone.time.sleep = normal, pause
+    return False
+
+
 def turn_dial(camera, session, step, setting):
     """Turns a dial after the first look at the settings."""
     normal, looks = check.cdb, iter(range(100))
@@ -163,12 +218,14 @@ def turn_dial(camera, session, step, setting):
 def photograph_chart(camera, session, focal):
     """Follows the directions until the camera is in place. Returns how many it took."""
     camera.focal = focal
-    check.zoom(focal)
+    pocket = session.kind == "phone"
+    if not pocket:
+        check.zoom(focal)
     # A careless start: too far or too close, to one side, and too low.
     camera.place = [180.0, 90.0, 1.2 * 1580 * focal / chart.SENSOR]
     for tries in range(6):
         try:
-            check.lens(session, focal)
+            (phone if pocket else check).lens(session, focal)
         except check.Stop as advice:
             camera.obey(str(advice))
         else:
@@ -179,6 +236,8 @@ def photograph_chart(camera, session, focal):
 def walk(camera, kind, again=(), zooms=()):
     """Goes through a check as a person would. Returns results, report and moves."""
     check.cdb, check.load = camera.cdb, camera.load
+    if kind == "phone":
+        phone.adb, phone.load = camera.adb, camera.open
     check.time.sleep = lambda _: None
     check.start(kind, zooms)
     session = check.current()
@@ -213,7 +272,7 @@ def run(cases):
             if number:
                 pause(1)  # Checks are named by the second.
             zooms = options.pop("zooms", ())
-            camera = Camera(**options)
+            camera = (Phone if kind == "phone" else Camera)(**options)
             with contextlib.redirect_stdout(io.StringIO()):
                 results, report, moves = walk(camera, kind, again, zooms)
             wrong = {title for title, item in results.items() if item["status"] != "ok"}
@@ -226,7 +285,7 @@ def run(cases):
     return passed, lines
 
 
-def main():
+def main(part="all"):
     soft, dusty = {"Corners at 24 mm"}, {"Dust on the sensor"}
     groups = [
         [("quick, all good", "quick", {}, (), set(), "Nothing. No faults")],
@@ -244,7 +303,20 @@ def main():
         [("shaky tripod", "sharpness", {"shaky": True, "zooms": (24, 70)}, (), whole, "not steady")],
         [("missed focus", "sharpness", {"hunting": True, "zooms": (50,)}, (), {"Autofocus at 50 mm"}, "MTF50")],
     ]
+    flattered = {"Sharpened RAW at 35 mm"}
+    groups += [
+        [("phone, wide", "phone", {"zooms": (14,)}, (), set(), "per picture height")],
+        [("phone, other lenses", "phone", {"zooms": (35, 85)}, (), set(), "per picture height")],
+        [("phone, sharpened", "phone", {"sharpen": 1.5, "blur": 0.6, "zooms": (35,)}, (), flattered, "Repeat")],
+        [("phone, soft corner", "phone", {"soft": (35,), "zooms": (35,)}, (35,), {"Corners at 35 mm"}, "exchange")],
+    ]
+    if part != "all":
+        groups = [group for group in groups if (group[0][1] == "phone") == (part == "phone")]
     with ProcessPoolExecutor(max_workers=3) as pool:
         results = list(pool.map(run, groups))
     print("\n".join(line for _, lines in results for line in lines))
-    return all(good for good, _ in results)
+    good = [good for good, _ in results]
+    if part != "camera":
+        good.append(explains_missing_raw())
+        print(f"{'pass' if good[-1] else 'FAIL'}  phone without RAW: says to turn it on")
+    return all(good)

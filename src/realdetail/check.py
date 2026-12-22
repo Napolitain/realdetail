@@ -15,6 +15,9 @@ from datetime import datetime
 from fractions import Fraction
 from pathlib import Path
 
+import phone
+from stop import Stop
+
 HOME = Path.home() / ".cdb" / "checks"
 REPO = Path(__file__).resolve().parents[4]
 KINDS = {
@@ -22,6 +25,7 @@ KINDS = {
     "full": "everything, with more photos and every zoom",
     "lens": "a lens you just bought or doubt",
     "sharpness": "only how sharp the lens and camera are together",
+    "phone": "how sharp the lenses of an Android phone are; needs --zoom",
     "dust": "only whether the sensor needs cleaning",
 }
 # Used for every photo. The first lets shutter speed and aperture be set; the others
@@ -40,10 +44,6 @@ PLAIN = {
     "focus-mode": "manual",
 }
 DIALS = ["aperture", "shutter-speed", "exposure-compensation", "iso"]
-
-
-class Stop(Exception):
-    """A step that cannot go on, with what the person can do about it."""
 
 
 def cdb(*arguments, seconds=60):
@@ -114,6 +114,7 @@ class Session:
             "full": ["dark", "flat", "flat-moved", *lens, "front-dial", "rear-dial", "seen"],
             "lens": ["flat", *lens, "seen"],
             "sharpness": lens,
+            "phone": lens,
             "dust": ["flat", "flat-moved"],
         }[self.kind]
 
@@ -172,18 +173,39 @@ def start(kind, zooms=()):
     link = HOME / "current"
     if link.exists():
         raise Stop(f"a check is already running in {link.read_text().strip()}: use `finish` first")
+    if kind == "phone":
+        begin_phone(zooms)
+        return
     battery = prop("Total Battery Remaining")
     if battery is not None and 0 <= battery < 30:
         raise Stop(f"the battery is at {battery}%: charge it first")
     if ask("get", "aperture")["aperture"]["access"] != "rw" and value("mode") == "aperture-priority":
         raise Stop("aperture is locked: turn the ring on the lens to A")
+    session = create(kind, zooms, prop("Lens Model Name"))
+    print(f"Ready. Lens: {session.data['lens']}. Battery: {battery}%. Folder: {session.folder}")
+    print(f"Steps: {', '.join(session.order())}")
+
+
+def create(kind, zooms, name):
     folder = HOME / datetime.now().strftime("%Y-%m-%d-%H%M%S")
     folder.mkdir(parents=True)
     session = Session(folder)
-    session.data |= {"kind": kind, "zooms": list(zooms), "lens": prop("Lens Model Name")}
+    session.data |= {"kind": kind, "zooms": list(zooms), "lens": name}
     session.save()
-    link.write_text(str(folder))
-    print(f"Ready. Lens: {session.data['lens']}. Battery: {battery}%. Folder: {folder}")
+    (HOME / "current").write_text(str(folder))
+    return session
+
+
+def begin_phone(zooms):
+    if not zooms:
+        raise Stop("say which lenses to test, as 35 mm equivalents, such as --zoom 14 35 85")
+    try:
+        name = phone.connect()
+    except Stop as problem:
+        name = "phone"
+        print(f"Only photos given with --files can be measured: {problem}")
+    session = create("phone", zooms, name)
+    print(f"Ready. Phone: {name}. Folder: {session.folder}")
     print(f"Steps: {', '.join(session.order())}")
 
 
@@ -343,6 +365,7 @@ def lens(session, focal):
     session.data.setdefault("sharpness", {})[str(focal)] = {
         "limits": {aperture: round(value, 1) for aperture, value in limits.items()},
         "measured": table,
+        "height": chart.SENSOR * frame.shape[0] / frame.shape[1],
     }
     session.record(name, results)
 
@@ -420,8 +443,10 @@ def finish(session):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     steps = parser.add_subparsers(dest="step", required=True)
-    for name in ("selftest", "dark", "flat", "flat-moved", "front-dial", "rear-dial", "status", "finish"):
+    for name in ("dark", "flat", "flat-moved", "front-dial", "rear-dial", "status", "finish"):
         steps.add_parser(name)
+    tests = steps.add_parser("selftest", help="test this program without a camera")
+    tests.add_argument("part", nargs="?", default="all", choices=["all", "measurements", "camera", "phone"])
     begin = steps.add_parser("start", help="begin a check")
     begin.add_argument("kind", choices=KINDS, help="; ".join(f"{k}: {v}" for k, v in KINDS.items()))
     begin.add_argument("--zoom", type=int, nargs="+", default=[], help="only these focal lengths")
@@ -429,6 +454,9 @@ def main():
     printed.add_argument("file", type=Path)
     for name in ("zoom", "lens"):
         steps.add_parser(name).add_argument("focal", type=int)
+    pocket = steps.add_parser("phone", help="measure one lens of an Android phone")
+    pocket.add_argument("focal", type=int, help="its 35 mm equivalent")
+    pocket.add_argument("--files", type=Path, nargs="+", default=[], help="RAW photos already on this computer")
     seen = steps.add_parser("note", help="add something the person saw")
     seen.add_argument("status", choices=["ok", "look", "problem"])
     seen.add_argument("title")
@@ -439,6 +467,7 @@ def main():
         "flat": flat,
         "flat-moved": flat_moved,
         "lens": lambda session: lens(session, options.focal),
+        "phone": lambda session: phone.lens(session, options.focal, options.files),
         "front-dial": lambda session: dial(session, "front-dial"),
         "rear-dial": lambda session: dial(session, "rear-dial"),
         "finish": finish,
@@ -447,7 +476,9 @@ def main():
         import selftest
         import simulate
 
-        return 0 if all([selftest.main(), simulate.main()]) else 1
+        good = [selftest.main()] if options.part in ("all", "measurements") else []
+        good += [simulate.main(options.part)] if options.part != "measurements" else []
+        return 0 if all(good) else 1
     if options.step == "start":
         start(options.kind, options.zoom)
     elif options.step == "chart":

@@ -1,6 +1,6 @@
 ---
 name: camera-check
-description: Measures how sharp a lens and camera are together (MTF50 from slanted edges), and tests a connected Sony camera and lens for faults and dirt - soft or misaligned lenses, soft photos, missed focus, sensor dust, stuck or dead pixels, light leaks, banding, dark corners, shutter, dials, memory cards and visible damage. Use when the user wants to assess, measure or compare sharpness, asks why photos are soft or blurry or which aperture is sharpest, bought a new or used lens, asks whether to clean the sensor, or wants to test, check, inspect or diagnose their camera, lens or sensor.
+description: Measures how sharp a lens and camera are together (MTF50 from slanted edges), and tests a connected Sony camera and lens for faults and dirt - soft or misaligned lenses, soft photos, missed focus, sensor dust, stuck or dead pixels, light leaks, banding, dark corners, shutter, dials, memory cards and visible damage. Use when the user wants to assess, measure or compare sharpness, asks why photos are soft or blurry or which aperture is sharpest, bought a new or used lens, asks whether to clean the sensor, or wants to test, check, inspect or diagnose their camera, lens or sensor. Also measures the sharpness of an Android phone's lenses over adb, with the same chart.
 ---
 
 # Camera check
@@ -15,6 +15,7 @@ Built for the Sony A7R V. The camera must be on USB in Remote Shooting mode. Nee
 | `dust` | Does the sensor need cleaning? | about 3 | 3 minutes |
 | `sharpness` | How sharp lens and camera are together; soft photos; the best aperture | about 12 for each zoom | 5 minutes for each zoom |
 | `lens` | A new lens, or one in doubt | about 55 | 35 minutes |
+| `phone` | How sharp the lenses of an Android phone are; see "Phones" | about 4 for each lens | 5 minutes for each lens |
 | `quick` | A regular check | about 25 | 15 minutes |
 | `full` | Everything, with more photos and every zoom | about 75 | 45 minutes |
 
@@ -42,7 +43,8 @@ kind limits it to those focal lengths, which suits a quick sharpness question.
 - Reports and photos stay in `~/.cdb/checks`. Do not commit or upload them.
 
 - Never use the real camera to try out changes to the scripts. `CHECK selftest` runs the
-  whole check on a made-up camera.
+  whole check on a made-up camera and phone. It has three parts that can run side by side:
+  `selftest measurements`, `selftest camera` and `selftest phone`.
 
 ## Steps
 
@@ -86,6 +88,34 @@ For each zoom:
 3. Run `CHECK lens MM`. It takes one photo and either measures, or says how far to move
    the tripod and which way. Pass that on, wait, and run it again.
 4. Nobody touches the camera or walks by while it takes photos.
+
+### Phones
+
+An Android phone uses the same chart and the same calculation. It is reached through
+`adb`, which only lists and copies photos and presses the volume-down key as shutter.
+Never use `adb` for anything else on the phone. The Sony camera is not needed.
+
+`CHECK start phone --zoom 14 35 85` starts it; the numbers are the 35 mm equivalents of
+the lenses (these are for the vivo X200 Ultra). The phone's settings cannot be changed
+from the computer, so ask the person, one step at a time:
+
+1. Turn on USB debugging in Developer options, connect USB, and accept the question on
+   the phone. Then run `start`.
+2. Open the camera app in Pro mode and turn on RAW, not Super RAW. Lowest ISO, no zoom
+   beyond the lens being tested.
+3. Put the phone sideways on a tripod in front of the middle sheet: 14 mm: 0.65 m.
+   35 mm: 1.6 m. 85 mm: 3.9 m. Choose that lens and focus on the middle sheet.
+4. Run `CHECK phone MM`. It takes one photo and either measures with two more, or says
+   what to move. If the volume key takes no photo, it asks to tap the shutter.
+
+`CHECK phone MM --files A.dng B.dng` measures RAW photos already on this computer.
+
+- Compare cameras by **line pairs per picture height**. Line pairs per mm favour the
+  phone, because its sensor is tiny.
+- The result includes what the phone does to its RAW files. `Sharpened RAW` reports
+  strong sharpening; mild sharpening and noise reduction cannot be told apart from the lens.
+- The sensor size comes from the focal lengths in the file, which are rounded, so line
+  pairs per mm can be a few percent off. Line pairs per picture height are not affected.
 
 ### What sharpness tells
 

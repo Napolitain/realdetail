@@ -11,10 +11,11 @@ STEP = 0.25  # pixels between points of the combined edge
 GREEN = 0.00055  # mm, wavelength
 
 
-def edge_mtf50(values, along, across):
+def edge_mtf50(values, along, across, peaks=None):
     """MTF50 in cycles per pixel of one edge, or None if it cannot be measured.
 
-    Each pixel has a position along and across the expected edge, in pixels.
+    Each pixel has a position along and across the expected edge, in pixels. The highest
+    contrast is added to `peaks`: above 1, the edge was sharpened by software.
     """
     reach = float(np.abs(across).max())
     centre = np.zeros(1)
@@ -53,6 +54,8 @@ def edge_mtf50(values, along, across):
     below = int(np.argmax(contrast < 0.5))
     if not 0 < below or cycles[below] > 1.2:
         return None
+    if peaks is not None:
+        peaks.append(float(contrast[:below].max()))
     high, low = contrast[below - 1], contrast[below]
     return float(cycles[below - 1] + (high - 0.5) / (high - low) * (cycles[1] - cycles[0]))
 
@@ -79,8 +82,15 @@ def green_pixels(raw, x, y, reach):
     return part[green].astype(float), columns[green].astype(float), rows[green].astype(float)
 
 
-def square(raw, x, y, scale):
+def square(raw, x, y, scale, peaks=None):
     """MTF50 of the four sides of a printed square: (sideways, up and down) lists."""
+    # A lens that bends lines moves the square: follow it to its real place.
+    for _ in range(6):
+        values, columns, rows = green_pixels(raw, x, y, (SQUARE / 2 + 6) * scale)
+        if len(values) < 1000:
+            return [], []
+        inside = values < np.percentile(values, [10, 95]).mean()
+        x, y = columns[inside].mean(), rows[inside].mean()
     values, columns, rows = green_pixels(raw, x, y, (SQUARE / 2 + 6) * scale)
     if len(values) < 1000:
         return [], []
@@ -93,20 +103,30 @@ def square(raw, x, y, scale):
     angle = np.radians(TILT)
     right, down = columns * np.cos(angle) + rows * np.sin(angle), rows * np.cos(angle) - columns * np.sin(angle)
     sides = ([], [])
-    half, reach, length = SQUARE / 2 * scale, EDGE * scale, (SQUARE / 2 - 6) * scale
+    reach = EDGE * scale
+    # Bending also changes its size and slant, differently along each direction.
+    shapes = []
+    for one, other in ((right, down), (down, right)):
+        strip = inside & (np.abs(other) < 10 * scale) & (np.abs(one) < 25 * scale)
+        if strip.sum() < 100:
+            return [], []
+        slant = float(np.polyfit(other[strip], one[strip], 1)[0])
+        shapes.append((slant, float((one - slant * other)[strip].std() * 3**0.5)))
     for direction, (across, along) in enumerate(((right, down), (down, right))):
         for sign in (-1, 1):
-            distance = across * sign - half
+            slant, half = shapes[direction]
+            distance = ((across - slant * along) * sign - half) / np.hypot(1, slant)
+            length = shapes[1 - direction][1] - 6 * scale
             near = (np.abs(distance) < reach) & (np.abs(along) < length)
-            found = edge_mtf50(values[near], along[near], distance[near])
+            found = edge_mtf50(values[near], along[near], distance[near], peaks)
             if found:
                 sides[direction].append(found)
     return sides
 
 
-def measure(raw, found):
+def measure(raw, found, sensor=SENSOR, peaks=None):
     """MTF50 at each sheet: {name: (sideways, up and down)} in line pairs per mm."""
-    per_mm = raw.shape[1] / SENSOR
+    per_mm = raw.shape[1] / sensor
     # `found` counts pixels of one colour, which are two photo pixels apart.
     corner = {name: 2 * np.array(found[name]) for name in NAMES}
     along = (corner["top right"] - corner["top left"] + corner["bottom right"] - corner["bottom left"]) / 2
@@ -117,17 +137,17 @@ def measure(raw, found):
         sides = ([], [])
         for way in (-1, 1):
             x, y = corner[name] + way * 95 * scale * along
-            for total, some in zip(sides, square(raw, x, y, scale), strict=True):
+            for total, some in zip(sides, square(raw, x, y, scale, peaks), strict=True):
                 total += some
         if min(map(len, sides)) >= 2:
             results[name] = tuple(float(np.median(side)) * per_mm for side in sides)
     return results
 
 
-def limit(aperture, width):
+def limit(aperture, width, sensor=SENSOR):
     """MTF50 of a perfect lens on this sensor: only diffraction and the size of a pixel."""
-    per_mm = width / SENSOR
-    lines = np.linspace(1, 400, 4000)
+    per_mm = width / sensor
+    lines = np.linspace(1, 1200, 12000)
     x = np.minimum(lines * GREEN * float(aperture), 1)
     contrast = 2 / np.pi * (np.arccos(x) - x * np.sqrt(1 - x**2)) * np.abs(np.sinc(lines / per_mm))
     return float(lines[np.argmax(contrast < 0.5)])
