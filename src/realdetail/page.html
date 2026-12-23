@@ -94,6 +94,8 @@ const D=/*DATA*/null;
 const $=i=>document.getElementById(i);
 const el=(tag,attrs={},...kids)=>{const n=document.createElement(tag);for(const[k,v]of Object.entries(attrs))k==='style'?n.style.cssText=v:n.setAttribute(k,v);n.append(...kids.filter(k=>k!=null));return n};
 const sv=(tag,attrs={},text)=>{const n=document.createElementNS('http://www.w3.org/2000/svg',tag);for(const[k,v]of Object.entries(attrs))n.setAttribute(k,v);if(text!=null)n.textContent=text;return n};
+// Marks a sharpness that is the most the pixels can hold.
+const more=(r,n)=>r?.limit.includes(n)?'+':'';
 const num=(v,d=0)=>v==null?'–':(Math.abs(v)<.5/10**d?0:v).toLocaleString('en-US',{minimumFractionDigits:d,maximumFractionDigits:d});
 const many=n=>D.cameras.filter(c=>c.name===n).length>1;
 const cams=D.cameras.map((c,i)=>({...c,name:many(c.name)?`${c.name}, ${c.lens}`:c.name,glass:c.lens,c:`var(--c${i%8})`}));
@@ -149,8 +151,8 @@ function hero(){
  $('hero').replaceChildren(...list.map(c=>{const v=c.v,w=x=>`width:${(x||0)/most[state.kind]*78}%`,all=D.rows.filter(r=>r.cam===c.id&&r.kind===state.kind).sort((a,b)=>a.focal-b.focal);
   const menu=el('select',{id:'photo-'+c.id,'aria-label':`Photo of ${c.name}`},el('option',{value:''},'Best photo for this zoom'),...all.map(r=>el('option',{value:r.id},`${r.focal} mm${own(r)?', real lens':''}, ${what(r)}`)));
   menu.value=state.own[c.id+state.kind]??'';menu.addEventListener('change',()=>{const k=c.id+state.kind;if(menu.value==='')delete state.own[k];else{state.own[k]=+menu.value;state.mm=D.rows[+menu.value].focal}draw();$('photo-'+c.id)?.focus()});
-  const bars=el('div',{},el('div',{class:'track'},el('i',{style:w(v.real)}),el('strong',{},v.real==null?'chart too small to measure':num(v.real))),el('div',{class:'track thin'},el('i',{style:w(v.centre)}),num(v.centre)));
-  hover(bars,c.name+', '+how(c)+(c.r.lens&&!c.glass?`. ${c.r.lens}`:''),[[c.c,num(v.real),'real detail'],['',num(v.centre),'edge sharpness'],['',num(v.texture),'texture'],['',num(v.kept)+'%','of texture kept']]);
+  const bars=el('div',{},el('div',{class:'track'},el('i',{style:w(v.real)}),el('strong',{},v.real==null?'chart too small to measure':num(v.real))),el('div',{class:'track thin'},el('i',{style:w(v.centre)}),num(v.centre)+more(c.r,'centre')));
+  hover(bars,c.name+', '+how(c)+(c.r.lens&&!c.glass?`. ${c.r.lens}`:''),[[c.c,num(v.real),'real detail'],['',num(v.centre)+more(c.r,'centre'),'edge sharpness'],['',num(v.texture)+more(c.r,'texture'),'texture'],['',num(v.kept)+'%','of texture kept']]);
   return el('div',{class:'row',style:`--c:${c.c}`},el('div',{},el('b',{},c.name),c.glass&&!many(c.name)?el('small',{style:'display:block'},c.glass):'',el('small',{},how(c)),menu),bars)}));
  const gone=cams.filter(c=>!D.rows.some(r=>r.cam===c.id)).map(c=>c.name),not=cams.filter(c=>!gone.includes(c.name)&&!list.some(l=>l.id===c.id)).map(c=>c.name);
  $('missing').textContent=[not.length&&`No ${state.kind==='RAW'?'RAW files':'finished photos'} from: ${not.join(', ')}.`,gone.length&&`Still to come: ${gone.join(', ')}.`].filter(Boolean).join(' ');
@@ -219,7 +221,7 @@ function process(){
   return raw&&raw.values.real&&r.values.real&&{...c,r,edge:r.values.centre/raw.values.centre,real:r.values.real/raw.values.real}}).filter(Boolean));
  const top=Math.max(1,...list.map(c=>Math.max(c.edge,c.real)));
  $('process').replaceChildren(...list.map(c=>hover(el('div',{class:'row',style:`--c:${c.c}`},el('div',{},el('b',{},c.name),el('small',{},about(c.r))),
-  el('div',{},el('div',{class:'track'},el('i',{style:`width:${c.real/top*80}%`}),el('strong',{},'×'+num(c.real,2))),el('div',{class:'track thin'},el('i',{style:`width:${c.edge/top*80}%`}),'×'+num(c.edge,2)))),`${c.name}, ${c.r.focal} mm`,[[c.c,'×'+num(c.real,2),'real detail'],['','×'+num(c.edge,2),'edge sharpness']])))
+  el('div',{},el('div',{class:'track'},el('i',{style:`width:${c.real/top*80}%`}),el('strong',{},'×'+num(c.real,2))),el('div',{class:'track thin'},el('i',{style:`width:${c.edge/top*80}%`}),'×'+num(c.edge,2)+more(c.r,'centre')))),`${c.name}, ${c.r.focal} mm`,[[c.c,'×'+num(c.real,2),'real detail'],['','×'+num(c.edge,2)+more(c.r,'centre'),'edge sharpness']])))
 }
 const METRICS=[
 ['texture','Texture sharpness','Random dots at half contrast, LW/PH. Higher is better.',0,''],
@@ -248,14 +250,14 @@ function metrics(){
   const lo=Math.min(0,...vs),hi=Math.max(0,...vs),span=hi-lo||1,zero=-lo/span*100;
   return el('div',{},el('h3',{},t),el('p',{class:'soft'},p),...list.map(c=>{const v=c.n;
    const bar=v==null?null:el('i',{class:v<0?'left':'',style:`left:${v<0?zero+v/span*100:zero}%;width:${Math.max(Math.abs(v)/span*100,.6)}%`});
-   return hover(el('div',{class:'mini',style:`--c:${c.c};--zero:${zero}%`},el('span',{},short(c.name)),el('u',{},bar),el('em',{},v==null?'–':num(v,d)+u)),t,[[c.c,v==null?'not measured':num(v,d)+u,`${c.name}, ${c.from?c.from.focal+' mm photo':'no photo'}`]])}))}).filter(Boolean))
+   return hover(el('div',{class:'mini',style:`--c:${c.c};--zero:${zero}%`},el('span',{},short(c.name)),el('u',{},bar),el('em',{},v==null?'–':num(v,d)+u+more(c.from,k))),t,[[c.c,v==null?'not measured':num(v,d)+u,`${c.name}, ${c.from?c.from.focal+' mm photo':'no photo'}`]])}))}).filter(Boolean))
 }
 const short=n=>n.replace(/^(Sony|Samsung|vivo|Apple|Google|iPhone) (?=\S)/,(m,b)=>b==='iPhone'?m:'');
 function tables(){
  const names=Object.entries(D.titles),order=new Map(cams.map((c,i)=>[c.id,i]));
  $('tables').replaceChildren(...KINDS.map(([k,t])=>{const rows=D.rows.filter(r=>r.kind===k&&r.values.centre!=null).sort((a,b)=>order.get(a.cam)-order.get(b.cam)||a.focal-b.focal);
   return el('details',{},el('summary',{},`${t}: ${rows.length} series`),el('div',{class:'scroll'},el('table',{},el('thead',{},el('tr',{},...['Camera',...names.map(n=>n[1]),'Photos','Spread %'].map(h=>el('th',{},h)))),
-   el('tbody',{},...rows.map(r=>el('tr',{},el('td',{},`${cams[order.get(r.cam)].name}, ${about(r)}`),...names.map(([n])=>{const v=r.values[n];return el('td',{},num(v,v!=null&&Math.abs(v)<10?2:0))}),el('td',{},r.photos),el('td',{},num(r.spread,1))))))))}))
+   el('tbody',{},...rows.map(r=>el('tr',{},el('td',{},`${cams[order.get(r.cam)].name}, ${about(r)}`),...names.map(([n])=>{const v=r.values[n];return el('td',{},num(v,v!=null&&Math.abs(v)<10?2:0)+more(r,n))}),el('td',{},r.photos),el('td',{},num(r.spread,1))))))))}))
 }
 function sheet(){
  const c=$('sheet'),q=devicePixelRatio||1,W=c.clientWidth,H=c.clientHeight,g=c.getContext('2d');c.width=W*q;c.height=H*q;g.scale(q,q);g.fillStyle='#fff';g.fillRect(0,0,W,H);
@@ -281,7 +283,7 @@ $('before').addEventListener('click',()=>hop(-1));$('after').addEventListener('c
 const pick=(id,list,act)=>$(id).replaceChildren(...list.map(([v,t])=>{const b=el('button',{type:'button','data-v':v,id:`${id}-${v}`},t);b.addEventListener('click',()=>act(v));return b}));
 pick('mm',STOPS.map(v=>[v,String(v)]),go);pick('kind',KINDS.filter(k=>D.rows.some(r=>r.kind===k[0])),v=>{state.kind=v;draw()});
 if(!D.rows.some(r=>r.kind==='finished'))state.kind='RAW';
-const fixed=['Real detail: at finer sizes, less than half of what the photo shows was really on the paper. Noise, sharpening and invented detail do not raise it.','Focal lengths are measured from the chart, so they differ a little from what a camera says. Values of a real zoom lens between two photos are estimated, not measured. Cropped values are calculated: a crop keeps the pixels but uses fewer of them, so sharpness per picture height falls and noise gets coarser.','Finished photos have unknown contrast curves, so their numbers are a little less exact than those of RAW files.','“Corners” are the outer sheets of the chart, not always the corners of the photo.'];
+const fixed=['Real detail: at finer sizes, less than half of what the photo shows was really on the paper. Noise, sharpening and invented detail do not raise it.','Focal lengths are measured from the chart, so they differ a little from what a camera says. Values of a real zoom lens between two photos are estimated, not measured. A + marks the most that the pixels of a photo can hold: the true value is not known. Cropped values are calculated: a crop keeps the pixels but uses fewer of them, so sharpness per picture height falls and noise gets coarser.','Finished photos have unknown contrast curves, so their numbers are a little less exact than those of RAW files.','“Corners” are the outer sheets of the chart, not always the corners of the photo.'];
 $('notes').replaceChildren(...[...D.notes,...fixed].map(t=>el('li',{},t)));
 $('problems').replaceChildren(...(D.problems.length?D.problems:['None']).map(t=>el('li',{},t)));
 draw();process();tables();sheet();

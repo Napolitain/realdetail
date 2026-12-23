@@ -53,19 +53,22 @@ def lens(path):
         return 0.0, "", []
 
 
-def focal_length(written, seen):
+def focal_length(written, seen, lenses=()):
     """What the file says if the photo agrees; some files leave out the camera's own zoom.
 
-    `seen` depends on the exact distance, so it can be some percent wrong.
+    `seen` depends on the exact distance, so it can be some percent wrong. Then it is the
+    real lens in `lenses` that is almost the same, if there is one.
     """
-    return written if abs(written / seen - 1) < 0.12 else seen
+    if abs(written / seen - 1) < 0.12:
+        return written
+    return next((mm for mm in lenses if abs(mm / seen - 1) < 0.04), seen)
 
 
 def grouped(results, distance):
     """Photos with the same camera, lens, kind, size and focal length."""
     groups = defaultdict(list)
     for item in sorted(results, key=lambda r: str(r["path"])):
-        focal = focal_length(item["stated"], phone.DIAGONAL * distance / item["seen"])
+        focal = focal_length(item["stated"], phone.DIAGONAL * distance / item["seen"], item["lenses"])
         for key in groups:
             same = key[:3] == (item["cam"], item["kind"], round(item["megapixels"])) and key[4] == item["series"]
             if same and abs(focal / key[3] - 1) < 0.05:
@@ -129,8 +132,10 @@ def report(folder, distance):
             item["camera"] = item["path"].relative_to(folder).parts[0]
             item["series"] = series(item["path"], folder)
             item["stated"], item["lens"], item["reach"] = lens(item["path"])
+            about = names.get(item["camera"], {})
+            item["lenses"] = about["lenses"] if isinstance(about.get("lenses"), list) else []
             # On a camera that changes lenses, every lens is compared on its own.
-            changes = names.get(item["camera"], {}).get("changes lenses")
+            changes = about.get("changes lenses")
             item["cam"] = f"{item['camera']} {item['lens'] or 'unknown lens'}" if changes else item["camera"]
         good = [item for item in results if "values" in item]
         groups = sorted(grouped(good, distance).items(), key=lambda g: (g[0][1], g[0][3] // 4, g[0][0], g[0][2]))
@@ -142,7 +147,8 @@ def report(folder, distance):
         grains = {key: job.result() for key, job in pairs.items()}
     rows = [row(key, items, grains.get(key)) for key, items in groups]
     problems = [item for item in results if "problem" in item]
-    write(folder, [r | {"doubt": doubtful(r)} for r in rows], problems, COLUMNS | REAL, names)
+    marks = [{"doubt": doubtful(r), "limit": [n for n in SHARPNESS if at_limit(r, n)]} for r in rows]
+    write(folder, [r | mark for r, mark in zip(rows, marks, strict=True)], problems, COLUMNS | REAL, names)
     rows = [r for r in rows if r["values"]["centre"] is not None]
     text = "\n".join(document(rows, problems, folder))
     (folder / "report.md").write_text(text)
@@ -188,13 +194,20 @@ def row(key, items, grain):
     }
 
 
+SHARPNESS = ("centre", "corners", "worst", "peaked", "finest", "texture", "real")
 DIGITS = {"grain": 2, "fringes": 2, "distortion": 1, "dark": 1, "halo": 1, "false": 1}
 DIGITS |= {"colour noise": 2, "blotches": 1}
 
 
+def at_limit(r, name):
+    """Whether a sharpness is the most that the pixels can hold, so that the true value is higher or unknown."""
+    value = r["values"].get(name)
+    return name in SHARPNESS and value is not None and value >= 0.995 * r["lines"] / 2
+
+
 def cell(r, name):
     value = r["values"].get(name)
-    mark = "*" if name == "grain" and r["smoothed"] else ""
+    mark = "*" if name == "grain" and r["smoothed"] else "+" if at_limit(r, name) else ""
     return "-" if value is None else f"{value:.{DIGITS.get(name, 0)}f}{mark}"
 
 
@@ -262,7 +275,8 @@ def document(rows, problems, folder):
     if changes:
         lines += ["## What processing does: finished photo compared with RAW", "", *changes]
     lines += [
-        "- mm: 35 mm equivalent, measured from how much of the wall is visible.",
+        "- mm: 35 mm equivalent. What the file says, or measured from how much of the wall is visible.",
+        "- +: the most that the pixels of the photo can hold. The true value is not known.",
         "- MTF50P: like MTF50, but less flattered by sharpening.",
         "- Texture: random printed dots compared with what was printed.",
         "- Real detail up to: at finer sizes, less than half of what the photo shows was really printed.",
