@@ -235,15 +235,24 @@ def whole_report():
         picture.save(folder / "chart.jpg", quality=97, subsampling=0)
         (folder / "broken.jpg").write_text("no photo")
         text = photos.report(Path(home), 2210)
+        page = (Path(home) / "report.html").read_text()
+        again = photos.report(Path(home), 2210)
+        kept = len(list((folder / ".measured").glob("measure-*")))
         found = photos.measure(folder / "chart.jpg")["values"]
     frequencies = np.linspace(0.01, 0.6, 2000)
     contrast = np.exp(-2 * (np.pi * blur * frequencies) ** 2) * np.sinc(frequencies)
     true = float(frequencies[np.argmax(contrast < 0.5)]) * 2 * light.shape[0]
+    whole = {"top left": (300, 300), "top right": (1300, 300), "bottom left": (300, 900), "bottom right": (1300, 900)}
+    cut = whole | {"top right": (1550, 300), "bottom right": (1550, 900)}
     return [
+        close("all sheets in the photo", int(photos.complete(light, whole | {"centre": (800, 600)})), 1, 0),
+        close("cut off sheets are noticed", int(photos.complete(light, cut | {"centre": (925, 600)})), 0, 0),
         close("edges in a finished photo", round(found["centre"]), true, 0.12 * true),
         close("texture in a finished photo", round(found["texture"]), true, 0.12 * true),
         close("no overshoot without sharpening", round(found["overshoot"], 1), 0, 2),
         close("report names the camera and the broken file", int("made-up jpeg" in text and "broken.jpg" in text), 1, 0),
+        close("measured photos are remembered", int(again == text and kept > 0), 1, 0),
+        close("the page has the data and pictures", int("made-up" in page and page.count("data:image/jpeg") == 2), 1, 0),
     ]
 
 

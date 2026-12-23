@@ -143,7 +143,10 @@ in the same light, one right after the other, at the same equivalent focal lengt
 For more than two cameras, or phones whose app crops or processes, put all photos in one
 folder for each camera, with a folder inside for each series, such as `raw` and `heif`,
 and run `CHECK photos FOLDER`. It measures every photo in the same way, whatever took it,
-and writes `report.md` and `all-values.csv`: MTF50, MTF50P, MTF10, texture, overshoot,
+and writes `report.html`, a page with charts and close-ups, `report.md` and
+`all-values.csv`. Photos it has measured are remembered in `.measured` folders, so adding
+a camera is quick. `names.json` in FOLDER gives cameras their names and lists those still
+to come; `notes.md` holds remarks for the page. It has: MTF50, MTF50P, MTF10, texture, overshoot,
 grain, fringes, distortion and dark corners, and also whole contrast curves, how fine the
 detail is that was really printed, how much texture the software keeps, halos, false
 colours, blotches, differences between directions and sides, and RAW against finished.

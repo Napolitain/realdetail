@@ -6,6 +6,8 @@ Nothing is taken from what a camera claims: the field of view is measured on the
 
 import csv
 import functools
+import hashlib
+import pickle
 from collections import defaultdict
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
@@ -14,6 +16,7 @@ import analysis as a
 import chart
 import extras
 import numpy as np
+import page
 import phone
 import quality
 import sharpness
@@ -188,7 +191,7 @@ def measure(path):
         return {"path": path, "problem": "the middle sheet was not found"}
     height, width = raw.shape
     lines = 2 * height
-    _, scale, _ = sharpness.layout(raw, middle)
+    corner, scale, _ = sharpness.layout(raw, middle)
     edges = []
     centre = sharpness.measure(raw, middle, 1, edges).get("centre")
     if not centre:
@@ -214,7 +217,7 @@ def measure(path):
             if seen is not None and at <= height * 1.03:
                 values[f"{name} {at}"] = 100 * float(np.interp(at / lines, sharpness.GRID, seen))
     whole = chart.locate(green)
-    if len(whole) == 5 and chart.share(whole, green) > 0.45:
+    if len(whole) == 5 and chart.share(whole, green) > 0.45 and complete(raw, whole):
         sides = sharpness.measure(raw, whole, 1)
         corners = [min(a.level(sides[n]) / width, 0.5) * lines for n in a.ALL_CORNERS if n in sides]
         if len(corners) == 4:
@@ -230,9 +233,19 @@ def measure(path):
         "kind": kind,
         "megapixels": height * width / 1e6,
         "scale": scale,
+        "crop": page.piece(raw, corner["centre"], scale),
         "seen": float(np.hypot(height, width)) / scale,
         "values": values,
     }
+
+
+def complete(raw, whole):
+    """Whether all squares of the outer sheets are in the photo, not cut off by its border."""
+    corner, scale, _ = sharpness.layout(raw, whole)
+    height, width = raw.shape
+    aside, above = (95 + 28) * scale, 28 * scale
+    places = [corner[name] for name in a.ALL_CORNERS]
+    return all(aside < x < width - aside and above < y < height - above for x, y in places)
 
 
 def noise_of(one, two):
@@ -265,6 +278,24 @@ def grouped(results, distance):
     return groups
 
 
+def known(job, *paths):
+    """The result of `job` on these photos, kept beside them until a photo or this program changes."""
+    paths = [Path(path) for path in paths]
+    program = hashlib.sha256(b"".join(p.read_bytes() for p in sorted(Path(__file__).parent.glob("*.py"))))
+    for path in paths:
+        about = path.stat()
+        program.update(f"{path} {about.st_size} {about.st_mtime_ns} ".encode())
+    kept = paths[0].parent / ".measured" / f"{job.__name__}-{program.hexdigest()[:24]}"
+    if kept.exists():
+        return pickle.loads(kept.read_bytes())
+    result = job(*paths)
+    kept.parent.mkdir(exist_ok=True)
+    part = kept.with_suffix(".part")
+    part.write_bytes(pickle.dumps(result))
+    part.replace(kept)
+    return result
+
+
 def workers(files):
     """How many photos to measure at once: large ones need several GB of memory each."""
     from PIL import Image
@@ -286,19 +317,21 @@ def workers(files):
 
 
 def report(folder, distance):
-    """Measures everything in `folder`, and writes report.md and all-values.csv there."""
+    """Measures everything in `folder`, and writes report.html, report.md and all-values.csv there."""
     files = [p for p in sorted(folder.rglob("*")) if p.suffix.lower() in RAW | FINISHED]
     with ProcessPoolExecutor(max_workers=workers(files)) as pool:
-        results = list(pool.map(measure, files))
+        results = list(pool.map(functools.partial(known, measure), files))
         for item in results:
             item["camera"] = item["path"].relative_to(folder).parts[0]
             item["series"] = series(item["path"], folder)
         good = [item for item in results if "values" in item]
         groups = sorted(grouped(good, distance).items(), key=lambda g: (g[0][1], g[0][3] // 4, g[0][0], g[0][2]))
-        pairs = {key: pool.submit(noise_of, *(i["path"] for i in items[-2:])) for key, items in groups if len(items) > 1}
+        pairs = {key: pool.submit(known, noise_of, *(i["path"] for i in items[-2:])) for key, items in groups if len(items) > 1}
         grains = {key: job.result() for key, job in pairs.items()}
     rows = [row(key, items, grains.get(key)) for key, items in groups]
-    text = "\n".join(document(rows, [item for item in results if "problem" in item], folder))
+    problems = [item for item in results if "problem" in item]
+    page.write(folder, [r | {"doubt": doubtful(r)} for r in rows], problems, COLUMNS | REAL)
+    text = "\n".join(document(rows, problems, folder))
     (folder / "report.md").write_text(text)
     with (folder / "all-values.csv").open("w", newline="") as file:
         writer = csv.writer(file)
@@ -328,6 +361,7 @@ def row(key, items, grain):
         "spread": round(100 * (max(centres) / min(centres) - 1), 1),
         "scale": round(float(np.median([item["scale"] for item in items])), 2),
         "smoothed": bool(grain and grain["smoothed"]),
+        "crop": min(items, key=lambda item: abs(item["values"]["centre"] - np.median(centres)))["crop"],
         "values": values,
     }
 
@@ -342,8 +376,12 @@ def cell(r, name):
     return "-" if value is None else f"{value:.{DIGITS.get(name, 0)}f}{mark}"
 
 
+def doubtful(r):
+    return r["scale"] < SMALL or r["photos"] < 2 or r["spread"] > 15
+
+
 def label(r):
-    doubt = " (?)" if r["scale"] < SMALL or r["photos"] < 2 or r["spread"] > 15 else ""
+    doubt = " (?)" if doubtful(r) else ""
     return f"{r['focal']} | {r['camera']} {r['series']}{doubt}"
 
 
