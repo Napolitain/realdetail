@@ -241,7 +241,7 @@ def sharpened(peaks, zoom):
     return measured(f"Sharpened RAW at {zoom} mm", text, extra, 0.08, 0.25)
 
 
-def lens(focused, others, limits, fringes, zoom):
+def lens(focused, others, limits, fringes, zoom, centre=False):
     """Judges lens and sensor at one zoom, from the MTF50 of chart photos.
 
     `focused` holds photos at the widest aperture, each focused again; `others` maps
@@ -287,7 +287,9 @@ def lens(focused, others, limits, fringes, zoom):
         outcomes.append(measured(f"Wide open at {zoom} mm", text, loss, 0.4, 0.65))
 
     corner = [name for name in table[narrowest] if name != "centre"]
-    if len(corner) < 4 or any(len(values) < 5 for values in table.values()):
+    if centre:
+        pass  # The other sheets are outside the photo.
+    elif len(corner) < 4 or any(len(values) < 5 for values in table.values()):
         # A corner too soft to measure at all is itself a finding, unless all are.
         lost = {name for values in table.values() for name in ALL_CORNERS if name not in values}
         text = f"no clear edges in the {', '.join(sorted(lost))}: very soft, or the sheet is badly lit or curled"

@@ -15,6 +15,8 @@ SQUARE, TILT, EDGE = 44, 5, 7  # mm and degrees: tilted squares, and how much to
 DISC, RING = 15, 25  # mm, radii of the black disc and the white ring around it
 FILLED = 0.76  # share of the photo's width that SPAN should take
 SENSOR = 35.7  # mm
+NEAR, FAR = 0.69, 0.5  # smallest share of the width: normally, and when the tripod must stay
+ANGLE = 2  # degrees off that are fine: a sheet hung 1 cm wrong looks like 1.5
 NAMES = ["top left", "top right", "bottom left", "bottom right", "centre"]
 
 
@@ -152,7 +154,29 @@ def locate(green):
     return found
 
 
-def guide(found, shape, focal):
+def locate_middle(green):
+    """Finds only the middle sheet, for a camera too close to see the others.
+
+    Returns its place and a first idea of the pixels of `green` for each mm.
+    """
+    step = max(1, round(green.shape[1] / 600))
+    height, width = (side // step * step for side in green.shape)
+    small = green[:height, :width].reshape(height // step, step, width // step, step).mean((1, 3))
+    small = small / max(float(np.percentile(small, 95)), 1e-6)
+    rows, columns = small.shape
+    middle = (slice(rows // 4, rows * 3 // 4), slice(columns // 4, columns * 3 // 4))
+    best = (0.75, None, None)
+    # The visible part of the wall may be from 0.6 to 1.7 m wide.
+    for wide in np.geomspace(600, 1700, 14):
+        likely = likeness(small, columns / wide * DISC)[middle]
+        row, column = np.unravel_index(likely.argmax(), likely.shape)
+        if likely[row, column] > best[0]:
+            place = ((middle[1].start + column + 0.5) * step, (middle[0].start + row + 0.5) * step)
+            best = (likely[row, column], place, columns / wide * step)
+    return {"centre": best[1], "scale": best[2]} if best[1] else {}
+
+
+def guide(found, shape, focal, least=NEAR):
     """What to move so that the camera faces the chart. Empty when it is good enough."""
     missing = [name for name in NAMES if name not in found]
     if missing:
@@ -167,17 +191,17 @@ def guide(found, shape, focal):
     distance = focal / SENSOR * width / across * SPAN[0]  # mm from the wall
     advice = []
     share = across / width
-    if not 0.69 <= share <= 0.8:
+    if not least <= share <= 0.8:
         change = distance * (share / FILLED - 1) / 10
         way = "back from" if change > 0 else "closer to"
         advice.append(f"move the tripod about {abs(change):.0f} cm {way} the wall")
     # A side that looks bigger is nearer: the camera looks at the wall from an angle.
     aside = distance * (left / right - 1) * distance / SPAN[0]
-    if math.degrees(math.atan(abs(aside) / distance)) > 1.5:
+    if math.degrees(math.atan(abs(aside) / distance)) > ANGLE:
         way = "right" if aside > 0 else "left"
         advice.append(f"move the tripod about {abs(aside) / 10:.0f} cm to the {way}, then point at the middle sheet")
     upward = distance * (above / below - 1) * distance / SPAN[1]
-    if math.degrees(math.atan(abs(upward) / distance)) > 1.5:
+    if math.degrees(math.atan(abs(upward) / distance)) > ANGLE:
         way = "Lower" if upward > 0 else "Raise"
         advice.append(f"{way} the camera about {abs(upward) / 10:.0f} cm, then point at the middle sheet")
     middle = np.mean([corner[name] for name in NAMES[:4]], axis=0)
@@ -189,6 +213,11 @@ def guide(found, shape, focal):
     if abs(down / across - SPAN[1] / SPAN[0]) > 0.03:
         advice.append("check the sheets: the discs must be 120 cm apart sideways and 80 cm up and down")
     return advice
+
+
+def share(found, green):
+    """The part of the photo's width between the outer discs."""
+    return round(float(found["top right"][0] - found["top left"][0]) / green.shape[1], 2)
 
 
 def windows(found, shape):

@@ -110,12 +110,28 @@ from the computer, so ask the person, one step at a time:
 
 `CHECK phone MM --files A.dng B.dng` measures RAW photos already on this computer.
 
-- Compare cameras by **line pairs per picture height**. Line pairs per mm favour the
+- Compare cameras by **LW/PH**, line widths per picture height, the usual unit in
+  reviews; it is MTF50 in lp/mm x picture height in mm x 2. Line pairs per mm favour the
   phone, because its sensor is tiny.
 - The result includes what the phone does to its RAW files. `Sharpened RAW` reports
   strong sharpening; mild sharpening and noise reduction cannot be told apart from the lens.
 - The sensor size comes from the focal lengths in the file, which are rounded, so line
-  pairs per mm can be a few percent off. Line pairs per picture height are not affected.
+  pairs per mm can be a few percent off. LW/PH is not affected.
+
+If the person agrees, set up the phone's camera app for them: take a screenshot with
+`adb exec-out screencap -p`, then `adb shell input tap` or `swipe` on what it shows. Look
+again after every tap. Touch only the camera app, and take a screenshot right before the
+photos: the app falls asleep, and people walk into the picture.
+
+### When the tripod cannot move
+
+For the phone and the Sony camera, after `phone MM` or `lens MM`:
+
+- `--far` accepts a chart that fills only half of the width. The corner results are then
+  not from the far corners.
+- `--centre` measures only the middle sheet, when the camera is too close for the others.
+
+Unplug the phone before using the Sony camera.
 
 ### Two cameras side by side
 

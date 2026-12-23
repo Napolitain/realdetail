@@ -177,7 +177,7 @@ class Phone(Camera):
             return ""
         raise AssertionError(f"unexpected adb command: {words}")
 
-    def open(self, path):
+    def open(self, path, chosen):
         taken = json.loads(Path(path).read_text())
         self.barrel = 0.12 if taken["focal"] < 20 else 0.0
         image = 0.45 * self.photo(tuple(taken["place"]), taken["focal"], self.blur, taken["focal"] in self.soft)
@@ -248,7 +248,7 @@ def turn_dial(camera, session, step, setting):
     check.cdb = normal
 
 
-def photograph_chart(camera, session, focal):
+def photograph_chart(camera, session, focal, far=False, centre=False):
     """Follows the directions until the camera is in place. Returns how many it took."""
     camera.focal = focal
     pocket = session.kind == "phone"
@@ -256,9 +256,11 @@ def photograph_chart(camera, session, focal):
         check.zoom(focal)
     # A careless start: too far or too close, to one side, and too low.
     camera.place = [180.0, 90.0, 1.2 * 1580 * focal / chart.SENSOR]
+    if far or centre:
+        camera.place = [20.0, 10.0, 2210.0 * (focal / 35 if far else 1)]
     for tries in range(6):
         try:
-            (phone if pocket else check).lens(session, focal)
+            (phone if pocket else check).lens(session, focal, far=far, centre=centre)
         except check.Stop as advice:
             camera.obey(str(advice))
         else:
@@ -266,7 +268,7 @@ def photograph_chart(camera, session, focal):
     raise AssertionError(f"never in place at {focal} mm: {camera.place}")
 
 
-def walk(camera, kind, again=(), zooms=()):
+def walk(camera, kind, again=(), zooms=(), far=False, centre=False):
     """Goes through a check as a person would. Returns results, report and moves."""
     check.cdb, check.load = camera.cdb, camera.load
     if kind == "phone":
@@ -286,7 +288,7 @@ def walk(camera, kind, again=(), zooms=()):
         elif step.startswith("lens"):
             focal = int(step.split("-")[1])
             for _ in range(2 if focal in again else 1):
-                moves.append(photograph_chart(camera, session, focal))
+                moves.append(photograph_chart(camera, session, focal, far, centre))
         elif step.endswith("dial"):
             turn_dial(camera, session, step, "aperture" if step == "front-dial" else "shutter-speed")
         else:
@@ -305,9 +307,10 @@ def run(cases):
             if number:
                 pause(1)  # Checks are named by the second.
             zooms = options.pop("zooms", ())
+            far, centre = options.pop("far", False), options.pop("centre", False)
             camera = (Phone if kind == "phone" else Camera)(**options)
             with contextlib.redirect_stdout(io.StringIO()):
-                results, report, moves = walk(camera, kind, again, zooms)
+                results, report, moves = walk(camera, kind, again, zooms, far, centre)
             wrong = {title for title, item in results.items() if item["status"] != "ok"}
             good = wrong == expected and phrase in report and "Not done" not in report
             good = good and not (Path(home) / "current").exists()
@@ -347,6 +350,10 @@ def main(part="all"):
         [("phone, wide", "phone", {"zooms": (14,)}, (), set(), "per picture height")],
         [("phone, other lenses", "phone", {"zooms": (35, 85)}, (), set(), "per picture height")],
         [("phone, sharpened", "phone", {"sharpen": 1.5, "blur": 0.6, "zooms": (35,)}, (), flattered, "Repeat")],
+        [("phone, from further away", "phone", {"zooms": (35,), "far": True}, (), set(), "filled only 55%")],
+        # Not longer: the drawn wall is too coarse to look sharp that close.
+        [("phone, middle only", "phone", {"zooms": (50,), "centre": True}, (), set(), "Only the middle")],
+        [("Sony, middle only", "sharpness", {"zooms": (70,), "centre": True}, (), set(), "Only the middle")],
         [("phone, soft corner", "phone", {"soft": (35,), "zooms": (35,)}, (35,), {"Corners at 35 mm"}, "exchange")],
     ]
     if part != "camera":

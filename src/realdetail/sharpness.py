@@ -136,7 +136,13 @@ def square(raw, x, y, scale, details=None):
 def layout(raw, found):
     """Places of the discs in photo pixels, pixels per mm, and the direction of the rows."""
     # `found` counts pixels of one colour, which are two photo pixels apart.
-    corner = {name: 2 * np.array(found[name]) for name in NAMES}
+    corner = {name: 2 * np.array(found[name]) for name in NAMES if name in found}
+    if len(corner) == 1:
+        # Only the middle sheet: its two squares are 190 mm apart.
+        scale = 2 * found["scale"]
+        sides = [centred(raw, *(corner["centre"] + (way * 95 * scale, 0)), 28 * scale) for way in (-1, 1)]
+        along = np.subtract(sides[1], sides[0]) if None not in sides else np.array([190 * scale, 0])
+        return corner, float(np.hypot(*along)) / 190, along / np.hypot(*along)
     along = (corner["top right"] - corner["top left"] + corner["bottom right"] - corner["bottom left"]) / 2
     return corner, float(np.hypot(*along)) / SPAN[0], along / np.hypot(*along)
 
@@ -146,7 +152,7 @@ def measure(raw, found, sensor=SENSOR, details=None):
     per_mm = raw.shape[1] / sensor
     corner, scale, along = layout(raw, found)
     results = {}
-    for name in NAMES:
+    for name in corner:
         edges = []
         sides = ([], [])
         for way in (-1, 1):

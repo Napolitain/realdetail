@@ -15,7 +15,7 @@ from scipy.special import erf
 SHAPE = (1600, 2400)
 
 
-def write_dng(path, image, orientation):
+def write_dng(path, image, orientation, equivalent=35):
     """A small RAW file whose colours start with green, red, as some phones write them."""
 
     def table(entries, start):
@@ -47,7 +47,7 @@ def write_dng(path, image, orientation):
     main += [long(278, height), long(279, image.size * 2), long(34665, 2048), short(33421, 2, 2)]
     main += [(33422, 1, 4, bytes([1, 0, 2, 1])), (50706, 1, 4, bytes([1, 4, 0, 0])), (50708, 2, 8, model)]
     main += [short(50714, 64), short(50717, 1023), (50721, 10, 9, matrix)]
-    about = [ratio(33437, 169, 100), ratio(37386, 817, 100), short(41989, 35)]
+    about = [ratio(33437, 169, 100), ratio(37386, 817, 100)] + ([short(41989, equivalent)] if equivalent else [])
     data = (b"II*\0" + struct.pack("<I", 8) + table(main, 8)).ljust(2048, b"\0")
     data = (data + table(about, 2048)).ljust(4096, b"\0")
     path.write_bytes(data + image.astype("<u2").tobytes())
@@ -62,7 +62,7 @@ def reads_raw(orientation):
     with tempfile.TemporaryDirectory() as folder:
         path = Path(folder) / "photo.dng"
         write_dng(path, np.round(64 + image * 959), orientation)
-        frame, about = phone.load(path)
+        frame, about = phone.load(path, 24)
     dark = frame[:40, :40] if orientation == 1 else frame[-40:, -40:]
     middle = frame[300:400, 300:400]
     colours = [middle[r::2, c::2].mean() for r, c in ((0, 0), (0, 1), (1, 0), (1, 1))]
@@ -173,5 +173,10 @@ def main():
     for orientation, way in ((1, "upright"), (3, "upside down")):
         checks.append(reads_raw(orientation))
         print(f"{'pass' if checks[-1] else 'FAIL'}  phone RAW file, {way}")
+    with tempfile.TemporaryDirectory() as folder:
+        write_dng(Path(folder) / "photo.dng", np.full((600, 800), 500), 1, equivalent=None)
+        about = phone.load(Path(folder) / "photo.dng", 35)[1]
+    checks.append(about["focal"] == 35 and abs(about["sensor"] - 8.08) < 0.01)
+    print(f"{'pass' if checks[-1] else 'FAIL'}  phone RAW file without equivalent focal length")
     print(f"{sum(checks)} of {len(checks)} passed")
     return all(checks)

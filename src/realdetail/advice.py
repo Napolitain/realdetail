@@ -1,5 +1,6 @@
 """Turns measurements into things to do, and compares them with earlier checks."""
 
+import chart
 import extras
 
 REPEAT = "Repeat this step. One bad result is not proof."
@@ -119,8 +120,13 @@ def tables(data, previous):
             lines.append(f"| f/{aperture} | {' | '.join(cells)} |")
         centres = [values["centre"] for values in entry["measured"].values()]
         if centres and entry.get("height"):
-            whole = max(centres) * entry["height"]
-            lines += ["", f"At best {whole:.0f} line pairs per picture height: compare this between cameras."]
+            whole = max(centres) * entry["height"] * 2
+            lines += ["", f"MTF50 at best {whole:.0f} line widths per picture height (LW/PH): compare this between cameras."]
+        if "share" in entry and entry["share"] is None:
+            lines += ["", "Only the middle sheet was in the photo, so nothing is known about the corners."]
+        elif entry.get("share", 1) < chart.NEAR:
+            part = f"{entry['share'] * 100:.0f}%"
+            lines += ["", f"The chart filled only {part} of the width: 'corners' are not the far corners."]
         if entry.get("extra"):
             lines += ["", *extras.lines(entry["extra"])]
     return lines

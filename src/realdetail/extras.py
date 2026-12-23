@@ -104,13 +104,14 @@ def collect(photos, found, seconds, edges, fringes):
     """Everything beyond MTF50, from photos taken with the same settings."""
     height = photos[0].shape[0]
     fine = [edge["fine"] for edge in edges if edge["place"] == "centre" and edge["fine"]]
-    bent = distortion(photos[0], found)
+    whole = "top left" in found
+    bent = distortion(photos[0], found) if whole else None
     extra = {
         # Lines finer than two pixels cannot be recorded, however good the lens.
-        "finest": min(float(np.median(fine)), 0.5) * height if fine else None,
+        "finest": min(float(np.median(fine)), 0.5) * height * 2 if fine else None,
         "distortion": bent["percent"] if bent else None,
         "distortion unsure": bent["unsure"] if bent else None,
-        "dark corners": dark_corners(photos[0], found),
+        "dark corners": dark_corners(photos[0], found) if whole else None,
         "fringes": max(fringes.values()) / height * 1000 if fringes else None,
         "sharpened": max(float(np.median([edge["peak"] for edge in edges])) - 1, 0),
     }
@@ -122,14 +123,15 @@ def lines(extra):
     """The further measurements in words, for one zoom."""
     said = []
     if extra.get("finest"):
-        said.append(f"Finest visible detail in the centre: {extra['finest']:.0f} line pairs per picture height.")
+        said.append(f"Finest visible detail in the centre: {extra['finest']:.0f} LW/PH.")
     if extra.get("distortion") is not None:
         way = "barrel" if extra["distortion"] < 0 else "pincushion"
         said.append(
             f"Distortion before correction: {abs(extra['distortion']):.1f}% ({way}), "
             f"give or take {2 * extra['distortion unsure']:.1f}."
         )
-    said.append(f"Corner sheets are {extra['dark corners']:.1f} stops darker, including uneven light on the wall.")
+    if extra["dark corners"] is not None:
+        said.append(f"Corner sheets are {extra['dark corners']:.1f} stops darker, including uneven light on the wall.")
     said.append(f"Grain of white paper: {extra['grain']:.2f}%, for photos of equal size and brightness.")
     if extra["smoothed"]:
         said.append("Software smoothed the noise in these RAW files, so the grain is flattered.")
@@ -139,7 +141,7 @@ def lines(extra):
 def numbers(data, zoom):
     """The values to compare for one camera."""
     entry = data["sharpness"][zoom]
-    extra, table, tall = entry["extra"], entry["measured"], entry["height"]
+    extra, table, tall = entry["extra"], entry["measured"], entry["height"] * 2  # Line widths: two for each line pair.
     best = max(table, key=lambda aperture: table[aperture]["centre"])
     corners = [value for name, value in table[best].items() if name != "centre"]
     middle, corner = table[best]["centre"] * tall, float(np.median(corners)) * tall if len(corners) == 4 else None
@@ -154,7 +156,7 @@ def numbers(data, zoom):
         "fringes": extra["fringes"],
         "missed": None if missed is None else 100 * missed,
         "distortion": None if extra["distortion"] is None else abs(extra["distortion"]),
-        "dark": max(extra["dark corners"], 0),
+        "dark": None if extra["dark corners"] is None else max(extra["dark corners"], 0),
         "grain": extra["grain"],
         "light": extra["light"],
     }
@@ -163,9 +165,9 @@ def numbers(data, zoom):
 # Name, key, unit, decimals, whether higher is better, and the smallest difference that counts:
 # as a share of the value if it starts with x.
 ROWS = [
-    ("Detail in the centre (MTF50)", "centre", "lp/ph", 0, True, "x0.05"),
-    ("Detail in the corners (MTF50)", "corner", "lp/ph", 0, True, "x0.05"),
-    ("Finest visible detail (MTF10)", "finest", "lp/ph", 0, True, "x0.05"),
+    ("Detail in the centre (MTF50)", "centre", "LW/PH", 0, True, "x0.05"),
+    ("Detail in the corners (MTF50)", "corner", "LW/PH", 0, True, "x0.05"),
+    ("Finest visible detail (MTF10)", "finest", "LW/PH", 0, True, "x0.05"),
     ("Corners softer than the centre", "drop", "%", 0, False, "5"),
     ("Softest corner below the others", "uneven", "%", 0, False, "5"),
     ("Colour fringes, share of the height", "fringes", "per 1000", 2, False, "0.2"),
@@ -201,7 +203,7 @@ def compare(first, second, zoom_first, zoom_second):
     more = names[0] if stops > 0 else names[1]
     text.append(f"- In the same light, {more} collects {2 ** abs(stops):.1f} times as much light per second.")
     text.append(f"- Detail is at the sharpest aperture: f/{pair[0]['best']} and f/{pair[1]['best']}.")
-    text.append("- lp/ph: line pairs per picture height. Higher is better there, lower everywhere else.")
+    text.append("- LW/PH: line widths per picture height, the usual unit in reviews. Higher is better there, lower everywhere else.")
     text.append("- All from RAW files: finished JPEG photos are corrected, sharpened and smoothed by software.")
     text.append("- Dark corners and light per second only compare if wall and light were the same.")
     for name, data, zoom in zip(names, (first, second), (zoom_first, zoom_second), strict=True):

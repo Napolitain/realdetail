@@ -327,7 +327,7 @@ def zoom(target):
     raise Stop(f"the lens is at {zoom_now():.0f} mm instead of {target} mm")
 
 
-def lens(session, focal):
+def lens(session, focal, far=False, centre=False):
     """Photographs the chart at one zoom. Says how to move the camera if needed."""
     import analysis as a
     import chart
@@ -342,8 +342,10 @@ def lens(session, focal):
     focus = {"focus_mode": "af-s", "focus_area": "center"}
     frame, speed = expose(session, name, widest, 0.45, **focus)
     green = a.planes(frame)[1]
-    found = chart.locate(green)
-    moves = chart.guide(found, green.shape, focal)
+    found = chart.locate_middle(green) if centre else chart.locate(green)
+    if centre and not found:
+        raise Stop("the middle sheet is not clearly visible: point the camera at it")
+    moves = [] if centre else chart.guide(found, green.shape, focal, chart.FAR if far else chart.NEAR)
     if moves:
         raise Stop("the camera is not in the right place yet: " + "; ".join(moves))
 
@@ -362,15 +364,16 @@ def lens(session, focal):
         pair = session.shoot(name, 2, aperture=aperture, iso=100, shutter_speed=slower)
         edges[aperture] = []
         others[aperture] = measure(pair, edges[aperture])
-    fringes = a.color_fringes(load(pair[0]), chart.windows(found, green.shape))
+    fringes = {} if centre else a.color_fringes(load(pair[0]), chart.windows(found, green.shape))
     limits = {aperture: sharpness.limit(aperture, frame.shape[1]) for aperture in (widest, *others)}
-    results, table = a.lens(focused, others, limits, fringes, focal)
+    results, table = a.lens(focused, others, limits, fringes, focal, centre)
     extra = None
     if table:
         best = max(table, key=lambda aperture: table[aperture]["centre"])
         extra = extras.collect([load(path) for path in again], found, seconds_of(speed), edges[best], fringes)
     session.data.setdefault("sharpness", {})[str(focal)] = {
         "extra": extra,
+        "share": None if centre else chart.share(found, green),
         "limits": {aperture: round(value, 1) for aperture, value in limits.items()},
         "measured": table,
         "height": chart.SENSOR * frame.shape[0] / frame.shape[1],
@@ -490,11 +493,15 @@ def main():
     begin.add_argument("--zoom", type=int, nargs="+", default=[], help="only these focal lengths")
     printed = steps.add_parser("chart", help="write the test chart to print")
     printed.add_argument("file", type=Path)
-    for name in ("zoom", "lens"):
-        steps.add_parser(name).add_argument("focal", type=int)
+    steps.add_parser("zoom").add_argument("focal", type=int)
+    fixed = steps.add_parser("lens")
+    fixed.add_argument("focal", type=int)
     pocket = steps.add_parser("phone", help="measure one lens of an Android phone")
     pocket.add_argument("focal", type=int, help="its 35 mm equivalent")
     pocket.add_argument("--files", type=Path, nargs="+", default=[], help="RAW photos already on this computer")
+    for one in (fixed, pocket):
+        one.add_argument("--far", action="store_true", help="accept a chart that fills only half of the width")
+        one.add_argument("--centre", action="store_true", help="measure only the middle sheet")
     pair = steps.add_parser("compare", help="two finished checks side by side")
     pair.add_argument("zoom", type=int, help="35 mm equivalent, such as 35")
     pair.add_argument("--checks", nargs=2, default=[], help="names of their folders")
@@ -507,8 +514,8 @@ def main():
         "dark": dark,
         "flat": flat,
         "flat-moved": flat_moved,
-        "lens": lambda session: lens(session, options.focal),
-        "phone": lambda session: phone.lens(session, options.focal, options.files),
+        "lens": lambda session: lens(session, options.focal, options.far, options.centre),
+        "phone": lambda session: phone.lens(session, options.focal, options.files, options.far, options.centre),
         "front-dial": lambda session: dial(session, "front-dial"),
         "rear-dial": lambda session: dial(session, "rear-dial"),
         "finish": finish,

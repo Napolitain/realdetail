@@ -98,16 +98,19 @@ def exif(path):
     return tags
 
 
-def details(tags):
-    """Aperture, equivalent focal length, and width of a 4:3 sensor in mm."""
+def details(tags, chosen):
+    """Aperture, equivalent focal length, and width of a 4:3 sensor in mm.
+
+    Some phones leave out the equivalent focal length: then it is the `chosen` lens.
+    """
 
     def number(tag):
         found = tags.get(tag)
         found = found[0] if isinstance(found, tuple) else found
         return float(found) if found else 0.0
 
-    aperture, real, equivalent = number(33437), number(37386), number(41989)
-    if not (aperture and real and equivalent):
+    aperture, real, equivalent = number(33437), number(37386), number(41989) or float(chosen)
+    if not (aperture and real):
         raise Stop("the RAW file does not say its aperture and focal length, so its sensor size is unknown")
     return {
         "aperture": f"{aperture:.2f}".rstrip("0").rstrip("."),
@@ -146,11 +149,11 @@ def mosaic(image, pattern, black, white, flip):
     return image[: image.shape[0] // 2 * 2, : image.shape[1] // 2 * 2]
 
 
-def load(path):
+def load(path, chosen):
     """The photo and what the file says about the lens."""
     import rawpy
 
-    about = details(exif(path))
+    about = details(exif(path), chosen)
     try:
         with rawpy.imread(str(path)) as raw:
             image = raw.raw_image_visible
@@ -161,7 +164,7 @@ def load(path):
     return frame, about
 
 
-def lens(session, focal, files=()):
+def lens(session, focal, files=(), far=False, centre=False):
     """Measures one lens of the phone, from new photos or from `files`."""
     import analysis as a
     import chart
@@ -176,7 +179,7 @@ def lens(session, focal, files=()):
         connect()
     taken, frames, edges, count = [], [], [], len(files) or PHOTOS
     for number in range(count):
-        frame, about = load(files[number] if files else shoot(session.folder / name))
+        frame, about = load(files[number] if files else shoot(session.folder / name), focal)
         if not files:
             session.data["photos"] = session.data.get("photos", 0) + 1
             session.save()
@@ -187,16 +190,18 @@ def lens(session, focal, files=()):
             way = "bright: lower" if level >= 0.9 else "dark: raise"
             raise Stop(f"the photo is too {way} the exposure (EV) by 1 on the phone")
         green = a.planes(frame)[1]
-        found = chart.locate(green)
-        moves = chart.guide(found, green.shape, focal)
+        found = chart.locate_middle(green) if centre else chart.locate(green)
+        if centre and not found:
+            raise Stop("the middle sheet is not clearly visible: point the phone at it")
+        moves = [] if centre else chart.guide(found, green.shape, focal, chart.FAR if far else chart.NEAR)
         if moves:
             raise Stop("the phone is not in the right place yet: " + "; ".join(moves))
         taken.append(sharpness.measure(frame, found, about["sensor"], edges))
         frames = [*frames, frame][-2:]
     aperture = about["aperture"]
     limits = {aperture: sharpness.limit(aperture, frame.shape[1], about["sensor"])}
-    fringes = a.color_fringes(frame, chart.windows(found, green.shape))
-    results, table = a.lens(taken, {}, limits, fringes, focal)
+    fringes = {} if centre else a.color_fringes(frame, chart.windows(found, green.shape))
+    results, table = a.lens(taken, {}, limits, fringes, focal, centre)
     if table:
         results.append(a.sharpened([edge["peak"] for edge in edges], focal))
     extra = None
@@ -208,6 +213,7 @@ def lens(session, focal, files=()):
         "limits": {aperture: round(limits[aperture], 1)},
         "measured": table,
         "extra": extra,
+        "share": None if centre else chart.share(found, green),
         "height": about["sensor"] * frame.shape[0] / frame.shape[1],
     }
     session.record(name, results)
