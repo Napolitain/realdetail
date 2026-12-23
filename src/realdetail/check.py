@@ -331,6 +331,7 @@ def lens(session, focal):
     """Photographs the chart at one zoom. Says how to move the camera if needed."""
     import analysis as a
     import chart
+    import extras
     import sharpness
 
     now = zoom_now()
@@ -346,23 +347,30 @@ def lens(session, focal):
     if moves:
         raise Stop("the camera is not in the right place yet: " + "; ".join(moves))
 
-    def measure(paths):
-        return [sharpness.measure(load(path), found) for path in paths]
+    def measure(paths, edges=None):
+        return [sharpness.measure(load(path), found, details=edges) for path in paths]
 
     # Focus again for each photo: the best one shows the lens, the spread the autofocus.
     again = session.shoot(name, 1, aperture=widest, iso=100, shutter_speed=speed, **focus)
     again += session.shoot(name, 1, aperture=widest, iso=100, shutter_speed=speed, **focus)
-    focused = [sharpness.measure(frame, found), *measure(again)]
+    edges = {widest: []}
+    focused = [sharpness.measure(frame, found, details=edges[widest]), *measure(again, edges[widest])]
     # Manual focus keeps the last distance; smaller apertures forgive small errors.
     others = {}
     for aperture in ("8",) if session.kind == "quick" else ("4", "5.6", "8", "11"):
         slower = nearest_speed(seconds_of(speed) * (float(aperture) / float(widest)) ** 2)
         pair = session.shoot(name, 2, aperture=aperture, iso=100, shutter_speed=slower)
-        others[aperture] = measure(pair)
+        edges[aperture] = []
+        others[aperture] = measure(pair, edges[aperture])
     fringes = a.color_fringes(load(pair[0]), chart.windows(found, green.shape))
     limits = {aperture: sharpness.limit(aperture, frame.shape[1]) for aperture in (widest, *others)}
     results, table = a.lens(focused, others, limits, fringes, focal)
+    extra = None
+    if table:
+        best = max(table, key=lambda aperture: table[aperture]["centre"])
+        extra = extras.collect([load(path) for path in again], found, seconds_of(speed), edges[best], fringes)
     session.data.setdefault("sharpness", {})[str(focal)] = {
+        "extra": extra,
         "limits": {aperture: round(value, 1) for aperture, value in limits.items()},
         "measured": table,
         "height": chart.SENSOR * frame.shape[0] / frame.shape[1],
@@ -440,6 +448,36 @@ def finish(session):
     print(f"Report: {report}")
 
 
+def compare(names, zoom):
+    """Puts two finished checks side by side: by default the latest Sony and phone ones."""
+    import extras
+
+    def comparable(folder):
+        file = folder / "results.json"
+        if not file.exists() or not (folder / "report.md").exists():
+            return None
+        data = json.loads(file.read_text())
+        zooms = [z for z, entry in data.get("sharpness", {}).items() if entry.get("extra")]
+        near = [z for z in zooms if abs(int(z) / zoom - 1) <= 0.1]
+        return (data, min(near, key=lambda z: abs(int(z) - zoom))) if near else None
+
+    if names:
+        chosen = [comparable(HOME / name) for name in names]
+    else:
+        every = [found for folder in sorted(HOME.glob("20*"), reverse=True) if (found := comparable(folder))]
+        phones = [found for found in every if found[0]["kind"] == "phone"]
+        cameras = [found for found in every if found[0]["kind"] != "phone"]
+        chosen = [next(iter(cameras), None), next(iter(phones), None)]
+    if None in chosen:
+        raise Stop(f"both need a finished check with a good measurement at about {zoom} mm")
+    text = extras.compare(chosen[0][0], chosen[1][0], chosen[0][1], chosen[1][1])
+    file = HOME / f"compare-{datetime.now().strftime('%Y-%m-%d-%H%M%S')}.md"
+    file.write_text(text)
+    print(text)
+    print(f"Saved: {file}")
+    return text
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     steps = parser.add_subparsers(dest="step", required=True)
@@ -457,6 +495,9 @@ def main():
     pocket = steps.add_parser("phone", help="measure one lens of an Android phone")
     pocket.add_argument("focal", type=int, help="its 35 mm equivalent")
     pocket.add_argument("--files", type=Path, nargs="+", default=[], help="RAW photos already on this computer")
+    pair = steps.add_parser("compare", help="two finished checks side by side")
+    pair.add_argument("zoom", type=int, help="35 mm equivalent, such as 35")
+    pair.add_argument("--checks", nargs=2, default=[], help="names of their folders")
     seen = steps.add_parser("note", help="add something the person saw")
     seen.add_argument("status", choices=["ok", "look", "problem"])
     seen.add_argument("title")
@@ -486,6 +527,8 @@ def main():
 
         chart.make(options.file)
         print(f"Wrote {options.file}: instructions and five sheets, A4")
+    elif options.step == "compare":
+        compare(options.checks, options.zoom)
     elif options.step == "zoom":
         zoom(options.focal)
     elif options.step == "note":

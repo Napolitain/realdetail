@@ -150,11 +150,19 @@ def main():
 
         image = 0.45 - 0.42 * side(right) * side(down) + random.normal(0, 0.005, rows.shape)
         true = np.sqrt(np.log(2) / 2) / np.pi / blur
-        sides = sharpness.square(image, 204, 197, 6.0)
+        edges = []
+        sides = sharpness.square(image, 204, 197, 6.0, edges)
         error = max(abs(value / true - 1) for direction in sides for value in direction)
         checks.append(len(sides[0]) == len(sides[1]) == 2 and error < 0.05)
         verdict = "pass" if checks[-1] else "FAIL"
         print(f"{verdict}  sharpness of {true:.3f} cycles per pixel: at most {error * 100:.1f}% off")
+
+        true = np.sqrt(np.log(10) / 2) / np.pi / blur
+        if true < 0.5:
+            fine = np.median([edge["fine"] for edge in edges])
+            checks.append(abs(fine / true - 1) < 0.05)
+            verdict = "pass" if checks[-1] else "FAIL"
+            print(f"{verdict}  finest detail of {true:.3f} cycles per pixel: {(fine / true - 1) * 100:+.1f}% off")
 
     # Colour fringes: red moved by a known distance.
     texture = ndimage.gaussian_filter(random.normal(0, 1, (400, 600)), 1.5)

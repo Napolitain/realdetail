@@ -1,6 +1,6 @@
 ---
 name: camera-check
-description: Measures how sharp a lens and camera are together (MTF50 from slanted edges), and tests a connected Sony camera and lens for faults and dirt - soft or misaligned lenses, soft photos, missed focus, sensor dust, stuck or dead pixels, light leaks, banding, dark corners, shutter, dials, memory cards and visible damage. Use when the user wants to assess, measure or compare sharpness, asks why photos are soft or blurry or which aperture is sharpest, bought a new or used lens, asks whether to clean the sensor, or wants to test, check, inspect or diagnose their camera, lens or sensor. Also measures the sharpness of an Android phone's lenses over adb, with the same chart.
+description: Measures how sharp a lens and camera are together (MTF50 from slanted edges), and tests a connected Sony camera and lens for faults and dirt - soft or misaligned lenses, soft photos, missed focus, sensor dust, stuck or dead pixels, light leaks, banding, dark corners, shutter, dials, memory cards and visible damage. Use when the user wants to assess, measure or compare sharpness, asks why photos are soft or blurry or which aperture is sharpest, bought a new or used lens, asks whether to clean the sensor, or wants to test, check, inspect or diagnose their camera, lens or sensor. Also measures the sharpness of an Android phone's lenses over adb, with the same chart, and compares cameras side by side.
 ---
 
 # Camera check
@@ -116,6 +116,18 @@ from the computer, so ask the person, one step at a time:
   strong sharpening; mild sharpening and noise reduction cannot be told apart from the lens.
 - The sensor size comes from the focal lengths in the file, which are rounded, so line
   pairs per mm can be a few percent off. Line pairs per picture height are not affected.
+
+### Two cameras side by side
+
+`CHECK compare 35` puts the latest finished Sony and phone checks side by side at about
+35 mm, and says which is better at what. `--checks FOLDER FOLDER` compares any two, such
+as two lenses. Both must be finished first. For a fair result, photograph the same wall
+in the same light, one right after the other, at the same equivalent focal length.
+
+Besides MTF50 it compares the finest visible detail (MTF10), distortion, dark corners,
+colour fringes, grain, and light collected per second. These are also in each report.
+They describe RAW files, not the finished JPEG photos. Pass on its warnings about
+sharpened or smoothed RAW files: they flatter that camera. The chart cannot test colours.
 
 ### What sharpness tells
 

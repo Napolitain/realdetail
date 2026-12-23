@@ -11,11 +11,11 @@ STEP = 0.25  # pixels between points of the combined edge
 GREEN = 0.00055  # mm, wavelength
 
 
-def edge_mtf50(values, along, across, peaks=None):
+def edge_mtf50(values, along, across, details=None):
     """MTF50 in cycles per pixel of one edge, or None if it cannot be measured.
 
-    Each pixel has a position along and across the expected edge, in pixels. The highest
-    contrast is added to `peaks`: above 1, the edge was sharpened by software.
+    Each pixel has a position along and across the expected edge, in pixels. `details`
+    gets the highest contrast, above 1 if software sharpened the edge, and MTF10.
     """
     reach = float(np.abs(across).max())
     centre = np.zeros(1)
@@ -54,8 +54,10 @@ def edge_mtf50(values, along, across, peaks=None):
     below = int(np.argmax(contrast < 0.5))
     if not 0 < below or cycles[below] > 1.2:
         return None
-    if peaks is not None:
-        peaks.append(float(contrast[:below].max()))
+    if details is not None:
+        faint = int(np.argmax(contrast < 0.1))
+        fine = float(cycles[faint]) if faint and cycles[faint] <= 1.2 else None
+        details.append({"peak": float(contrast[:below].max()), "fine": fine})
     high, low = contrast[below - 1], contrast[below]
     return float(cycles[below - 1] + (high - 0.5) / (high - low) * (cycles[1] - cycles[0]))
 
@@ -82,16 +84,23 @@ def green_pixels(raw, x, y, reach):
     return part[green].astype(float), columns[green].astype(float), rows[green].astype(float)
 
 
-def square(raw, x, y, scale, peaks=None):
-    """MTF50 of the four sides of a printed square: (sideways, up and down) lists."""
-    # A lens that bends lines moves the square: follow it to its real place.
+def centred(raw, x, y, reach):
+    """The middle of the dark shape near a place, or None. Bent lines move shapes."""
     for _ in range(6):
-        values, columns, rows = green_pixels(raw, x, y, (SQUARE / 2 + 6) * scale)
-        if len(values) < 1000:
-            return [], []
+        values, columns, rows = green_pixels(raw, x, y, reach)
+        if len(values) < 100:
+            return None
         inside = values < np.percentile(values, [10, 95]).mean()
         x, y = columns[inside].mean(), rows[inside].mean()
-    values, columns, rows = green_pixels(raw, x, y, (SQUARE / 2 + 6) * scale)
+    return float(x), float(y)
+
+
+def square(raw, x, y, scale, details=None):
+    """MTF50 of the four sides of a printed square: (sideways, up and down) lists."""
+    place = centred(raw, x, y, (SQUARE / 2 + 6) * scale)
+    if place is None:
+        return [], []
+    values, columns, rows = green_pixels(raw, *place, (SQUARE / 2 + 6) * scale)
     if len(values) < 1000:
         return [], []
     dark, bright = np.percentile(values, [10, 95])
@@ -118,27 +127,34 @@ def square(raw, x, y, scale, peaks=None):
             distance = ((across - slant * along) * sign - half) / np.hypot(1, slant)
             length = shapes[1 - direction][1] - 6 * scale
             near = (np.abs(distance) < reach) & (np.abs(along) < length)
-            found = edge_mtf50(values[near], along[near], distance[near], peaks)
+            found = edge_mtf50(values[near], along[near], distance[near], details)
             if found:
                 sides[direction].append(found)
     return sides
 
 
-def measure(raw, found, sensor=SENSOR, peaks=None):
-    """MTF50 at each sheet: {name: (sideways, up and down)} in line pairs per mm."""
-    per_mm = raw.shape[1] / sensor
+def layout(raw, found):
+    """Places of the discs in photo pixels, pixels per mm, and the direction of the rows."""
     # `found` counts pixels of one colour, which are two photo pixels apart.
     corner = {name: 2 * np.array(found[name]) for name in NAMES}
     along = (corner["top right"] - corner["top left"] + corner["bottom right"] - corner["bottom left"]) / 2
-    scale = float(np.hypot(*along)) / SPAN[0]
-    along = along / np.hypot(*along)
+    return corner, float(np.hypot(*along)) / SPAN[0], along / np.hypot(*along)
+
+
+def measure(raw, found, sensor=SENSOR, details=None):
+    """MTF50 at each sheet: {name: (sideways, up and down)} in line pairs per mm."""
+    per_mm = raw.shape[1] / sensor
+    corner, scale, along = layout(raw, found)
     results = {}
     for name in NAMES:
+        edges = []
         sides = ([], [])
         for way in (-1, 1):
             x, y = corner[name] + way * 95 * scale * along
-            for total, some in zip(sides, square(raw, x, y, scale, peaks), strict=True):
+            for total, some in zip(sides, square(raw, x, y, scale, edges), strict=True):
                 total += some
+        if details is not None:
+            details += [edge | {"place": name} for edge in edges]
         if min(map(len, sides)) >= 2:
             results[name] = tuple(float(np.median(side)) * per_mm for side in sides)
     return results

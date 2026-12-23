@@ -112,6 +112,7 @@ def details(tags):
     return {
         "aperture": f"{aperture:.2f}".rstrip("0").rstrip("."),
         "focal": equivalent,
+        "seconds": number(33434),
         "sensor": real / equivalent * DIAGONAL * 0.8,
     }
 
@@ -164,6 +165,7 @@ def lens(session, focal, files=()):
     """Measures one lens of the phone, from new photos or from `files`."""
     import analysis as a
     import chart
+    import extras
     import numpy as np
     import sharpness
 
@@ -172,7 +174,7 @@ def lens(session, focal, files=()):
         raise Stop(f"{focal} mm is not part of this check: {', '.join(session.order())}")
     if not files:
         connect()
-    taken, peaks, count = [], [], len(files) or PHOTOS
+    taken, frames, edges, count = [], [], [], len(files) or PHOTOS
     for number in range(count):
         frame, about = load(files[number] if files else shoot(session.folder / name))
         if not files:
@@ -189,18 +191,23 @@ def lens(session, focal, files=()):
         moves = chart.guide(found, green.shape, focal)
         if moves:
             raise Stop("the phone is not in the right place yet: " + "; ".join(moves))
-        taken.append(sharpness.measure(frame, found, about["sensor"], peaks))
+        taken.append(sharpness.measure(frame, found, about["sensor"], edges))
+        frames = [*frames, frame][-2:]
     aperture = about["aperture"]
     limits = {aperture: sharpness.limit(aperture, frame.shape[1], about["sensor"])}
     fringes = a.color_fringes(frame, chart.windows(found, green.shape))
     results, table = a.lens(taken, {}, limits, fringes, focal)
     if table:
-        results.append(a.sharpened(peaks, focal))
+        results.append(a.sharpened([edge["peak"] for edge in edges], focal))
+    extra = None
+    if table and len(frames) == 2 and about["seconds"]:
+        extra = extras.collect(frames, found, about["seconds"], edges, fringes)
     for item in results:
         item["phone"] = True
     session.data.setdefault("sharpness", {})[str(focal)] = {
         "limits": {aperture: round(limits[aperture], 1)},
         "measured": table,
+        "extra": extra,
         "height": about["sensor"] * frame.shape[0] / frame.shape[1],
     }
     session.record(name, results)

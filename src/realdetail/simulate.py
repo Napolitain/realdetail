@@ -183,7 +183,40 @@ class Phone(Camera):
         image = 0.45 * self.photo(tuple(taken["place"]), taken["focal"], self.blur, taken["focal"] in self.soft)
         image = image + self.sharpen * (image - ndimage.gaussian_filter(image, 1.5))
         image = image + self.random.normal(0, 0.003, self.shape)
-        return image.astype(np.float32), {"aperture": "1.69", "focal": taken["focal"], "sensor": 9.8}
+        return image.astype(np.float32), {"aperture": "1.69", "focal": taken["focal"], "sensor": 9.8, "seconds": 0.01}
+
+
+def close(name, value, true, allowed):
+    good = value is not None and abs(value - true) <= allowed
+    return good, f"{'pass' if good else 'FAIL'}  {name}: {value} of {true:.2f}"
+
+
+def known_extras():
+    """The further measurements, on a photo whose bending, shade and noise are known."""
+    import analysis as a
+    import extras
+
+    camera = Phone()
+    camera.barrel, lines = 0.12, []
+    clean = 0.45 * camera.photo((0.0, 0.0, 1580 * 14 / 34.6), 14, 0.35, False)
+    height, width = camera.shape
+    y, x = np.mgrid[0:height, 0:width] - np.array([height / 2, width / 2])[:, None, None]
+    clean = clean * (1 - 0.3 * (x**2 + y**2) / (width / 2) ** 2)
+    one, two = (clean + camera.random.normal(0, 0.003, camera.shape) for _ in range(2))
+    found = chart.locate(a.planes(one)[1])
+    corner = 1 + (height / width) ** 2
+    bent = extras.distortion(one, found)
+    lines.append(close("distortion", bent["percent"], 100 * (1 / (1 + 0.12 * corner) - 1), 0.4))
+    far = np.mean([((2 * np.array(found[n]) - (width / 2, height / 2)) ** 2).sum() for n in chart.NAMES[:4]])
+    shade = -np.log2(1 - 0.3 * far / (width / 2) ** 2)
+    lines.append(close("dark corners", extras.dark_corners(one, found), shade, 0.03))
+    true = 100 * 0.003 / 0.405 * np.sqrt(extras.FAIR / one.size) * np.sqrt(0.405 / extras.PAPER)
+    noise = extras.grain(one, two, found, 0.01)
+    lines.append(close("grain", noise["grain"], true, 0.06 * true))
+    lines.append(close("plain noise is not called smoothed", float(noise["smoothed"]), 0, 0))
+    smooth = [clean + ndimage.gaussian_filter(camera.random.normal(0, 0.01, camera.shape), 1.5) for _ in range(2)]
+    lines.append(close("smoothed noise is noticed", float(extras.grain(*smooth, found, 0.01)["smoothed"]), 1, 0))
+    return lines
 
 
 def explains_missing_raw():
@@ -282,6 +315,12 @@ def run(cases):
             lines.append(f"{'pass' if good else 'FAIL'}  {name}: {len(camera.photos)} photos, {moves} moves at most")
             if not good:
                 lines.append(f"      found {wrong}, wanted {expected}\n{report}")
+        if cases[0][0] == "Sony to compare":
+            with contextlib.redirect_stdout(io.StringIO()):
+                text = check.compare([], 35)
+            good = "Better in" in text and "not measured" not in text and "FE 24-70mm" in text
+            passed = passed and good
+            lines.append(f"{'pass' if good else 'FAIL'}  side by side\n{text}")
     return passed, lines
 
 
@@ -310,13 +349,19 @@ def main(part="all"):
         [("phone, sharpened", "phone", {"sharpen": 1.5, "blur": 0.6, "zooms": (35,)}, (), flattered, "Repeat")],
         [("phone, soft corner", "phone", {"soft": (35,), "zooms": (35,)}, (35,), {"Corners at 35 mm"}, "exchange")],
     ]
+    if part != "camera":
+        pair = [("Sony to compare", "sharpness", {"zooms": (35,)}, (), set(), "Grain")]
+        groups.append([*pair, ("phone to compare", "phone", {"zooms": (35,)}, (), set(), "Grain")])
     if part != "all":
-        groups = [group for group in groups if (group[0][1] == "phone") == (part == "phone")]
+        groups = [group for group in groups if (group[-1][1] == "phone") == (part == "phone")]
     with ProcessPoolExecutor(max_workers=3) as pool:
         results = list(pool.map(run, groups))
     print("\n".join(line for _, lines in results for line in lines))
     good = [good for good, _ in results]
     if part != "camera":
+        known = known_extras()
+        good += [passed for passed, _ in known]
+        print("\n".join(line for _, line in known))
         good.append(explains_missing_raw())
         print(f"{'pass' if good[-1] else 'FAIL'}  phone without RAW: says to turn it on")
     return all(good)

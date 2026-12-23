@@ -1,5 +1,7 @@
 """Turns measurements into things to do, and compares them with earlier checks."""
 
+import extras
+
 REPEAT = "Repeat this step. One bad result is not proof."
 SERVICE = "Keep the photos and this report, and contact the shop or Sony service."
 
@@ -119,6 +121,8 @@ def tables(data, previous):
         if centres and entry.get("height"):
             whole = max(centres) * entry["height"]
             lines += ["", f"At best {whole:.0f} line pairs per picture height: compare this between cameras."]
+        if entry.get("extra"):
+            lines += ["", *extras.lines(entry["extra"])]
     return lines
 
 
