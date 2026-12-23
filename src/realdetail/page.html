@@ -54,13 +54,14 @@ select{font:inherit;font-size:13px;color:var(--soft);background:var(--bg);border
 #stage hr{position:absolute;top:0;bottom:0;width:3px;margin:0 0 0 -1.5px;border:0;background:#fff;box-shadow:0 0 0 1px #0006}
 #stage span{position:absolute;bottom:10px;background:#000b;color:#fff;font-size:14px;font-weight:600;padding:4px 10px;border-radius:14px}
 .see td{min-width:112px;vertical-align:top;text-align:left}.see th{text-align:left}.see u{display:block;height:9px;border-radius:0 4px 4px 0;background:var(--line);margin-top:5px;overflow:hidden}.see u i{display:block;height:100%;background:var(--c)}.see b{font-size:15px}
+.how{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,400px),1fr));gap:28px 48px;margin-top:40px}.how h3{font-size:20px}h4{font-size:14px;margin:20px 0 0;color:var(--soft)}.how div>h4:first-child{margin-top:4px}math{font-size:clamp(19px,2.2vw,25px);margin:22px 0;overflow-x:auto}
 .crops{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,280px),1fr));gap:22px 18px;margin-top:24px}
 figure{margin:0}figure img{display:block;width:100%;border-radius:4px;background:#ddd}
 figcaption{font-size:14px;margin-top:7px;line-height:1.35}figcaption b{display:flex;align-items:center;gap:7px}
 .dot{width:10px;height:10px;border-radius:50%;background:var(--c);flex:none}
 .trio{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:28px;margin-top:22px}
 svg{display:block;width:100%;overflow:visible;font:13px Archivo,Arial,sans-serif}
-svg text{fill:var(--soft)}svg .name{fill:var(--ink);font-weight:600}
+svg text{fill:var(--soft)}svg .halo{paint-order:stroke;stroke:var(--bg);stroke-width:4px;stroke-linejoin:round;pointer-events:none}svg .name{fill:var(--ink);font-weight:600}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));gap:34px 40px;margin-top:26px}
 .grid p{font-size:14px;margin:3px 0 10px;line-height:1.4}
 .mini{display:grid;grid-template-columns:96px minmax(0,1fr) 52px;gap:9px;align-items:center;font-size:13px;height:23px}
@@ -89,15 +90,26 @@ summary{cursor:pointer;font-weight:650;min-height:44px;display:flex;align-items:
 <div class="duo"><label>Left<select id="left"></select></label><label>Right<select id="right"></select></label><label>How close<input type="range" id="near" min="0" max="100" value="82"></label><label>Line<input type="range" id="line" min="0" max="100" value="50"></label></div><div id="stage"></div><p class="soft" id="duotext"></p></section>
 <section class="band wash"><h2>Close-up: the same 7 cm of paper</h2><p>Each picture shows the same part of the middle sheet at the same size and brightness. Compare it with what was printed. Good cameras keep the small dots; heavy processing merges them or draws bright outlines.</p><div class="crops" id="crops"></div></section>
 <section class="band"><h2>Close-up in the corners</h2><p>The same drawing, on the four outer sheets. Lenses are weakest there. It needs photos that show all five sheets, about 35 to 50 mm, so each camera shows its closest one to the chosen zoom. In 35 mm photos these sheets are about two thirds of the way to the edge, not in the very corner.</p><div class="pick" id="corner" role="group" aria-label="Corner" style="margin-top:16px"></div><div class="crops" id="corners"></div><p class="soft" id="nocorner"></p></section>
-<section class="band wash"><h2>Real detail through the zoom</h2><p>What you get at every zoom, in the centre, in LW/PH. Dots are photos we took; filled dots are real lenses. Between them, a phone crops its closest wider photo, so its line falls until the next lens takes over. A camera with a real zoom lens is estimated from the photos on both sides, and cropped only beyond its longest zoom.</p><div id="zoomkey" class="key" style="margin-top:18px"></div><div id="zoom"></div></section>
-<section class="band"><h2>Will I see it?</h2><p>How much of the detail that good eyes can see each camera delivers, when the whole photo fills a screen or a print at the chosen zoom. 100% means more pixels or a better lens would not look sharper there.</p><div class="scroll" id="see"></div></section>
-<section class="band wash"><h2>Contrast at every fineness</h2><p>Further right means finer detail. A line above 100% was sharpened. When texture falls while edges stay high, software smooths away detail. The last chart shows how much of the photo was really on the paper: the rest is noise or invented.</p><div id="curvekey" class="key" style="margin-top:18px"></div><div class="trio" id="curves"></div></section>
-<section class="band"><h2>What processing adds</h2><p>The finished photo compared with the RAW file of the same lens, in the centre. Edges can look much sharper while real detail stays at ×1.</p>
+<section class="band wash"><h2>Real detail through the zoom</h2><p>What you get at every zoom, in the centre, in LW/PH. Dots are photos we took; filled dots are real lenses. Between them, a phone crops its closest wider photo, so its line falls until the next lens takes over. A camera with a real zoom lens is estimated from the photos on both sides, and cropped only beyond its longest zoom.</p><div id="zoomkey" class="key" style="margin-top:18px"></div><div id="zoom"></div>
+<div class="how"><div><h3>What is real detail?</h3>
+<p>We printed the chart, so we know where every dot belongs. The photo is laid over the original drawing, and both are split into coarse and fine detail. At each fineness we ask: how much of the photo is explained by the drawing? The scientific name is <b>coherence with a known target</b>.</p>
+<h4>Formula of real detail</h4><math display="block" aria-label="C of f equals the square of the sum of P times D star, divided by the sum of P squared times the sum of D squared"><mi>C</mi><mo stretchy="false">(</mo><mi>f</mi><mo stretchy="false">)</mo><mo>=</mo><mfrac><msup><mrow><mo>(</mo><mo>∑</mo><mi>P</mi><mo>·</mo><msup><mi>D</mi><mo>*</mo></msup><mo>)</mo></mrow><mn>2</mn></msup><mrow><mo>∑</mo><msup><mrow><mo stretchy="false">|</mo><mi>P</mi><mo stretchy="false">|</mo></mrow><mn>2</mn></msup><mo>·</mo><mo>∑</mo><msup><mrow><mo stretchy="false">|</mo><mi>D</mi><mo stretchy="false">|</mo></mrow><mn>2</mn></msup></mrow></mfrac></math>
+<p class="soft">P is the photo and D the drawing, as waves of fineness f (their Fourier transforms), added up over as many as 35 patches of the middle sheet. Only the part of P·D* that lines up with the drawing counts.</p>
+<p><b>The score</b> is the finest detail where C is still 50%: half of the signal comes from the print, half is noise or invented. It is given in LW/PH, line widths per picture height: 2 × f × height of the photo in pixels.</p></div>
+<div><h3>How the number is read</h3><p class="soft">Each line falls as detail gets finer. Its score is where it crosses 50%.</p><div id="reading"></div></div></div>
+<div class="how"><div><h3>And edge sharpness, MTF50?</h3><p>That is a different measurement. It looks at the edge of a black square: the more abruptly black turns to white, the higher it is. It never checks the dots against the drawing, so sharpening raises it.</p></div>
+<div><h4>Formula of edge sharpness</h4><math display="block" aria-label="M T F of f equals the size of the Fourier transform of the slope of the edge at f, divided by its size at zero"><mi>MTF</mi><mo stretchy="false">(</mo><mi>f</mi><mo stretchy="false">)</mo><mo>=</mo><mfrac><mrow><mo stretchy="false">|</mo><mi>S</mi><mo stretchy="false">(</mo><mi>f</mi><mo stretchy="false">)</mo><mo stretchy="false">|</mo></mrow><mrow><mo stretchy="false">|</mo><mi>S</mi><mo stretchy="false">(</mo><mn>0</mn><mo stretchy="false">)</mo><mo stretchy="false">|</mo></mrow></mfrac></math>
+<p class="soft">S is the Fourier transform of the slope from black to white. MTF50 is the finest detail where half of the contrast is left, also in LW/PH.</p></div></div>
+<ul class="notes"><li><b>Sharpening does not raise real detail.</b> An even sharpening filter makes P stronger above and below the fraction line, so it cancels out.</li><li><b>Noise and invented detail lower real detail.</b> They add to P, but do not match D.</li><li><b>Real detail does not say how crisp a photo looks.</b> Faint but correct detail counts in full. Edge sharpness (MTF50) shows that side.</li><li><b>Real detail is not the whole camera.</b> It covers black dots in the centre, in this light. Software may still guess things it knows, such as text or faces, which random dots cannot test.</li></ul></section>
+<section class="band"><h2>Does it look sharp, or is it sharp?</h2><p>Further right looks crisper. Higher up holds more true detail. The dashed line is where both are equal: far below it, sharpening adds crispness or noise hides detail. Above it, the photo looks softer than it is. Large dots are the chosen zoom, small dots all other photos.</p><div id="mapkey" class="key" style="margin-top:18px"></div><div id="map"></div><p class="soft">A + means that edges are as sharp as the pixels can show, so the real value may lie further right.</p></section>
+<section class="band wash"><h2>Will I see it?</h2><p>How much of the detail that good eyes can see each camera delivers, when the whole photo fills a screen or a print at the chosen zoom. 100% means more pixels or a better lens would not look sharper there.</p><div class="scroll" id="see"></div></section>
+<section class="band"><h2>Contrast at every fineness</h2><p>Further right means finer detail. A line above 100% was sharpened. When texture falls while edges stay high, software smooths away detail. The last chart shows how much of the photo was really on the paper: the rest is noise or invented.</p><div id="curvekey" class="key" style="margin-top:18px"></div><div class="trio" id="curves"></div></section>
+<section class="band wash"><h2>What processing adds</h2><p>The finished photo compared with the RAW file of the same lens, in the centre. Edges can look much sharper while real detail stays at ×1.</p>
 <div class="key" style="margin-top:18px"><span style="--c:var(--ink)"><i></i>Real detail</span><span style="--c:var(--ink)"><i class="pale"></i>Edge sharpness</span></div><div id="process"></div></section>
-<section class="band wash"><h2>Everything else that matters</h2><p id="metricsfor" class="soft"></p><div class="grid" id="metrics"></div></section>
-<section class="band"><h2>Read this before judging</h2><ul class="notes" id="notes"></ul>
+<section class="band"><h2>Everything else that matters</h2><p id="metricsfor" class="soft"></p><div class="grid" id="metrics"></div></section>
+<section class="band wash"><h2>Read this before judging</h2><ul class="notes" id="notes"></ul>
 <details><summary>Photos that could not be measured</summary><ul id="problems"></ul></details></section>
-<section class="band wash"><h2>All values</h2><p class="soft">Every series, also those not used in the charts. (?) means uncertain: the chart was small in the photo, there was only one photo, or the photos differ by over 15%.</p><div id="tables"></div></section>
+<section class="band"><h2>All values</h2><p class="soft">Every series, also those not used in the charts. (?) means uncertain: the chart was small in the photo, there was only one photo, or the photos differ by over 15%.</p><div id="tables"></div></section>
 <div id="tip" hidden></div>
 <script>{
 const D=/*DATA*/null;
@@ -224,6 +236,7 @@ function lines(host,list,o){
  for(const t of o.xs)svg.append(sv('text',{x:X(t),y:H-B+19,'text-anchor':'middle'},num(t)));
  svg.append(sv('text',{x:(L+W-R)/2,y:H-2,'text-anchor':'middle'},o.unit));
  if(o.y[1]>100&&o.mark)svg.append(sv('line',{x1:L,x2:W-R,y1:Y(100),y2:Y(100),stroke:'var(--soft)','stroke-width':1.5,'stroke-dasharray':'6 4'}));
+ if(o.level)svg.append(sv('line',{x1:L,x2:W-R,y1:Y(o.level),y2:Y(o.level),stroke:'var(--ink)','stroke-width':1.5,'stroke-dasharray':'6 4'}));
  if(o.here)svg.append(sv('line',{x1:X(o.here),x2:X(o.here),y1:T,y2:H-B,stroke:'var(--ink)','stroke-width':1.5}));
  const cross=sv('line',{y1:T,y2:H-B,stroke:'var(--soft)',visibility:'hidden'});svg.append(cross);
  const ends=[];
@@ -255,6 +268,24 @@ function curves(){
  const get=k=>list.filter(c=>c.curves[k]).map(c=>({...c,pts:at.map(x=>[x,x/c.q/c.r.lines]).filter(([x,f])=>f<=.46&&(k==='edges'||f>=.024)).map(([x,f])=>[x,Math.max(100*read(c.curves[k],f),0)])}));
  const top=Math.max(100,Math.ceil(Math.max(...['edges','dots'].flatMap(k=>get(k).flatMap(s=>s.pts.map(p=>p[1]))))/50)*50);
  kinds.forEach(([k,t],i)=>lines($('curves').children[i].lastChild,get(k),{h:270,mark:1,x:[0,5000],fx:x=>x,y:[0,top],ys:Array.from({length:top/50+1},(_,j)=>j*50),xs:[0,1000,2000,3000,4000,5000],unit:'Fineness, LW/PH',title:x=>`${t} at ${num(x)} LW/PH, %`,label:t+' contrast by fineness'}))
+}
+const share=(c,x)=>{const G=D.grid,y=c.curves.truth,f=x/c.q/c.r.lines,i=Math.min(Math.floor(f/G[1]),G.length-2);return 100*(y[i]+(y[i+1]-y[i])*(f/G[1]-i))};
+function reading(){
+ const list=now().filter(c=>c.curves.truth&&c.v.real!=null).map(c=>({...c,pts:Array.from({length:111},(_,i)=>i*50).filter(x=>{const f=x/c.q/c.r.lines;return f>=.024&&f<=.46}).map(x=>[x,Math.max(share(c,x),0)]),dots:[[c.v.real,50,1]]}));
+ lines($('reading'),list,{h:330,mark:1,level:50,x:[0,5500],fx:x=>x,y:[0,100],ys:[0,25,50,75,100],xs:[0,1000,2000,3000,4000,5000],unit:'Fineness, LW/PH',title:x=>`Really printed at ${num(x)} LW/PH`,label:'Share of each photo that matches the print, by fineness, with the 50% crossing'})
+}
+function map(){
+ const all=D.rows.filter(r=>r.kind===state.kind&&r.values.real!=null&&r.values.centre!=null),list=now().filter(c=>c.v.real!=null&&c.v.centre!=null),top=Math.ceil(Math.max(...D.rows.flatMap(r=>[r.values.real||0,r.values.centre||0]))/1000)*1000;
+ const host=$('map'),W=Math.max(host.clientWidth,260),H=Math.min(560,Math.max(340,W*.62)),L=48,R=14,T=14,B=42,X=v=>L+v/top*(W-L-R),Y=v=>T+(1-v/top)*(H-T-B),svg=sv('svg',{viewBox:`0 0 ${W} ${H}`,height:H,role:'group','aria-label':'Real detail against edge sharpness for every photo'});
+ for(let t=0;t<=top;t+=1000)svg.append(sv('line',{x1:L,x2:W-R,y1:Y(t),y2:Y(t),stroke:'var(--line)'}),sv('text',{x:L-7,y:Y(t)+4,'text-anchor':'end'},num(t)),sv('text',{x:X(t),y:H-B+18,'text-anchor':t===top?'end':'middle'},t===top&&W<500?'':num(t)));
+ svg.append(sv('line',{x1:X(0),y1:Y(0),x2:X(top),y2:Y(top),stroke:'var(--soft)','stroke-width':1.5,'stroke-dasharray':'6 4'}),sv('text',{x:(L+W-R)/2,y:H-4,'text-anchor':'middle'},'Edge sharpness (MTF50), LW/PH'),sv('text',{x:L+8,y:T+14,class:'name'},'↑ Real detail, LW/PH'),sv('text',{x:W-R-6,y:Y(top*.05),'text-anchor':'end'},'Looks sharper than it is'),sv('text',{x:X(top*.05),y:Y(top*.6)},'Sharper than it looks'));
+ const told=(n,c,r,v,t)=>hover(n,`${c.name}, ${t}`,[[c.c,num(v.real),'real detail'],['',num(v.centre)+more(r,'centre'),'edge sharpness'],['','×'+num(v.real/v.centre,2),'real for each unit of crispness']]);
+ for(const r of all){const c=cams.find(c=>c.id===r.cam);svg.append(told(sv('circle',{cx:X(r.values.centre),cy:Y(r.values.real),r:4,fill:c.c,opacity:.38}),c,r,r.values,about(r)))}
+ const names=[];
+ for(const c of [...list].sort((a,b)=>b.v.real-a.v.real)){const x=X(c.v.centre),y=Y(c.v.real),text=short(c.name)+more(c.r,'centre'),wide=text.length*7.4,left=x+12+wide>W-R,x0=left?x-12-wide:x+12;let at=y+4;
+  while(names.some(n=>Math.abs(n.at-at)<16&&x0<n.x1&&x0+wide>n.x0))at+=4;names.push({at,x0,x1:x0+wide});
+  svg.append(told(sv('circle',{cx:x,cy:y,r:8,fill:c.c,stroke:'var(--bg)','stroke-width':2}),c,c.r,c.v,how(c)),sv('text',{x:left?x-12:x+12,y:at,'text-anchor':left?'end':'start',class:'name halo'},text))}
+ legend($('mapkey'),list);host.replaceChildren(svg)
 }
 function process(){
  const list=cams.flatMap(c=>usual(c.id,'finished').map(r=>{const raw=D.rows.filter(o=>o.cam===c.id&&o.kind==='RAW'&&Math.abs(o.focal/r.focal-1)<.05).sort((a,b)=>Math.abs(a.megapixels-r.megapixels)-Math.abs(b.megapixels-r.megapixels)||(series(b)===series(r))-(series(a)===series(r)))[0];
@@ -314,7 +345,7 @@ function bar(){
  for(const b of $('mm').children)b.setAttribute('aria-pressed',Math.abs(b.dataset.v/state.mm-1)<.02);for(const b of $('kind').children)b.setAttribute('aria-pressed',b.dataset.v===state.kind);
  $('dots').replaceChildren(...spots().map(r=>el('i',{class:own(r)?'own':'',style:`left:${toBar(r.focal)/10}%;--c:${cams.find(c=>c.id===r.cam).c}`})))
 }
-const draw=()=>{bar();hero();views();duo();crops();corners();metrics();zoom();see();curves()};
+const draw=()=>{bar();hero();views();duo();crops();corners();metrics();zoom();reading();map();see();curves()};
 for(const id of['left','right'])$(id).addEventListener('change',e=>{state[id]=e.target.value;duo()});for(const id of['near','line'])$(id).addEventListener('input',duo);
 const slide=e=>{const b=$('stage').getBoundingClientRect();$('line').value=(e.clientX-b.left)/b.width*100;duo()};
 $('stage').addEventListener('pointerdown',e=>{$('stage').setPointerCapture(e.pointerId);slide(e)});$('stage').addEventListener('pointermove',e=>{if(e.buttons||e.pointerType==='mouse'&&e.buttons)slide(e)});
