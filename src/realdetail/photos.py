@@ -45,6 +45,7 @@ REAL = {
     "upright tilt": "Top vs bottom %",
 }
 LINES = (500, 1000, 1500, 2000, 2500, 3000)  # LW/PH shown of the curves
+ENLARGE = 3  # for photos where the squares have too few pixels
 CURVES = {"edges": "Edges", "dots": "Texture", "truth": "Really printed"}
 VALUES = COLUMNS | REAL | {f"{name} {at}": f"{title} at {at} %" for name, title in CURVES.items() for at in LINES}
 
@@ -171,6 +172,30 @@ def smooth_drawing(size):
     return ndimage.uniform_filter(drawing(), max(round(size), 1))
 
 
+def from_far(raw, middle):
+    """Real detail in LW/PH and its curve, from a photo where the sheets are small, or None.
+
+    The dots are enlarged to compare them with the drawing. This adds no detail. Edges and
+    texture need more pixels, and would come out too high.
+    """
+    # `middle` counts pixels of one colour, which are two photo pixels apart.
+    x, y = (2 * at for at in middle["centre"])
+    reach = 200 * 2 * middle["scale"]
+    top, left = max(round(y - reach), 0), max(round(x - reach), 0)
+    part = raw.colours[top : round(y + reach), left : round(x + reach)]
+    larger = ndimage.zoom(part, (ENLARGE, ENLARGE, 1), order=3, mode="nearest", grid_mode=True).clip(0, 1)
+    larger = larger[: len(larger) // 2 * 2, : larger.shape[1] // 2 * 2]
+    photo = phone.mosaic(larger, None, [0, 0, 0], 1.0, 0)
+    photo.colours = larger
+    place = tuple(((at - start + 0.5) * ENLARGE - 0.5) / 2 for at, start in ((x, left), (y, top)))
+    dots = texture(photo, {"centre": place, "scale": middle["scale"] * ENLARGE})
+    if not dots:
+        return None
+    # Back to the pixels of the photo itself.
+    curve = np.interp(sharpness.GRID / ENLARGE, sharpness.GRID, dots[1])
+    return min(quality.falls_below(dots[1]) * ENLARGE, 0.5) * 2 * len(raw), curve
+
+
 def measure(path):
     """All metrics of one photo that need only that photo."""
     path = Path(path)
@@ -200,6 +225,9 @@ def measure(path):
         "values": {},
     }
     if not centre:
+        far = from_far(raw, middle) if kind == "finished" else None
+        if far:
+            return known_view | {"values": {"real": far[0]}, "curves": {"truth": far[1]}}
         return known_view | {"problem": "the squares on the middle sheet are not clear enough"}
     fine = [edge["fine"] for edge in edges if edge["fine"]]
     dots = texture(raw, middle)

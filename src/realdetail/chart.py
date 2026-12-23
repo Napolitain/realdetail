@@ -165,8 +165,8 @@ def locate_middle(green):
     small = small / max(float(np.percentile(small, 95)), 1e-6)
     rows, columns = small.shape
     middle = (slice(rows // 4, rows * 3 // 4), slice(columns // 4, columns * 3 // 4))
-    # The visible part of the wall may be from 0.6 to 6 m wide.
-    widths = np.geomspace(600, 6000, 28)
+    # The visible part of the wall may be from 0.2 to 6 m wide.
+    widths = np.geomspace(200, 6000, 41)
     likely = [likeness(small, columns / wide * DISC)[middle] for wide in widths]
     corner = (middle[0].start, middle[1].start)
     for best in np.argsort([-part.max() for part in likely]):

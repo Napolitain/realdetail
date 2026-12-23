@@ -153,7 +153,8 @@ interchangeable lenses: each lens that its files name then gets its own line.
 The page has a zoom slider. Every camera is always shown: a phone without a photo at that
 zoom has its closest wider photo cropped, and a real zoom lens is estimated from the photos
 on both sides, and cropped only beyond its longest zoom. Say which values are estimated or
-cropped when you give them. It can lay two cameras over each other with a line to drag, shows
+cropped when you give them. Of several finished photos near a zoom, the one with the most real
+detail is used. In ultra-wide finished photos only real detail can be measured. It can lay two cameras over each other with a line to drag, shows
 close-ups of the four outer sheets from the closest photo that has all five, and tells how
 much of the detail that good eyes can see reaches a phone, a 4K screen and prints. It also
 explains real detail with its formula, and sets it against edge sharpness for every photo.

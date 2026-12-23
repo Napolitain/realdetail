@@ -155,7 +155,7 @@ def report(folder, distance):
     problems = [item for item in results if "problem" in item]
     marks = [{"doubt": doubtful(r), "limit": [n for n in SHARPNESS if at_limit(r, n)]} for r in rows]
     write(folder, [r | mark for r, mark in zip(rows, marks, strict=True)], problems, COLUMNS | REAL, names)
-    rows = [r for r in rows if r["values"]["centre"] is not None]
+    rows = [r for r in rows if r["values"]["centre"] is not None or r["values"]["real"] is not None]
     text = "\n".join(document(rows, problems, folder))
     (folder / "report.md").write_text(text)
     with (folder / "all-values.csv").open("w", newline="") as file:
@@ -175,8 +175,10 @@ def row(key, items, grain):
         # Corners must have been measured in most of the photos.
         values[name] = float(np.median(known)) if len(known) * 2 > len(items) else None
     values |= {name: grain[name] if grain else None for name in ("grain", "blotches", "colour noise")}
-    centres = [item["values"]["centre"] for item in items if item["values"]] or [1.0]
-    typical = min(items, key=lambda item: abs(item["values"].get("centre", 0) - np.median(centres)))
+    # Small sheets, as in ultra-wide photos, give only real detail.
+    score = "centre" if all("centre" in item["values"] for item in items if item["values"]) else "real"
+    scores = [item["values"][score] for item in items if item["values"].get(score)] or [1.0]
+    typical = min(items, key=lambda item: abs((item["values"].get(score) or 0) - np.median(scores)))
     curves = [item["curves"] for item in items if item.get("curves")]
     names = [name for name in CURVES if curves and all(name in one for one in curves)]
     return {
@@ -189,7 +191,7 @@ def row(key, items, grain):
         "megapixels": megapixels,
         "focal": round(focal),
         "photos": len(items),
-        "spread": round(100 * (max(centres) / min(centres) - 1), 1),
+        "spread": round(100 * (max(scores) / min(scores) - 1), 1),
         "scale": round(float(np.median([item["scale"] for item in items])), 2),
         "smoothed": bool(grain and grain["smoothed"]),
         "crop": typical["crop"],

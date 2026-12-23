@@ -121,7 +121,7 @@ const more=(r,n)=>r?.limit.includes(n)?'+':'';
 const num=(v,d=0)=>v==null?'–':(Math.abs(v)<.5/10**d?0:v).toLocaleString('en-US',{minimumFractionDigits:d,maximumFractionDigits:d});
 const many=n=>D.cameras.filter(c=>c.name===n).length>1;
 const cams=D.cameras.map((c,i)=>({...c,name:many(c.name)?`${c.name}, ${c.lens}`:c.name,glass:c.lens,c:`var(--c${i%8})`}));
-const STOPS=[24,35,50,85,115],LOW=Math.max(12,Math.min(...D.rows.map(r=>r.focal))),HIGH=300;
+const STOPS=[14,24,35,50,85,115,170,230],LOW=Math.max(12,Math.min(...D.rows.map(r=>r.focal))),HIGH=350;
 const KINDS=[['finished','Finished photo'],['RAW','RAW']];
 const state={mm:35,kind:'finished',own:{},corner:'top left'};
 D.rows.forEach((r,i)=>r.id=i);
@@ -142,8 +142,8 @@ const source=(cam,kind,mm)=>{const r=closest(cam,kind,mm);if(!r||r.values.real!=
  // Nothing can be measured there: a slightly longer photo says more.
  return D.rows.filter(o=>o.cam===cam&&o.kind===kind&&o.values.real!=null&&o.focal>mm&&o.focal<mm*1.15).sort((a,b)=>a.focal-b.focal)[0]??r};
 const closest=(cam,kind,mm)=>{const all=D.rows.filter(r=>r.cam===cam&&r.kind===kind),like=new Set(usual(cam,kind));
- const fit=all.filter(r=>r.focal<=mm*NEAR),top=fit.length?Math.max(...fit.map(r=>r.focal)):Math.min(...all.map(r=>r.focal));
- return (fit.length?fit:all).filter(r=>Math.abs(r.focal/top-1)<.06).sort((a,b)=>(b.values.real!=null)-(a.values.real!=null)||like.has(b)-like.has(a)||Math.abs(a.focal-top)-Math.abs(b.focal-top))[0]};
+ const fit=all.filter(r=>r.focal<=mm*NEAR),far=f=>Math.abs(Math.log(f/mm)),at=fit.filter(r=>r.focal>=mm/NEAR).map(r=>r.focal).sort((a,b)=>far(a)-far(b)),top=at.length?at[0]:fit.length?Math.max(...fit.map(r=>r.focal)):Math.min(...all.map(r=>r.focal)),worth=r=>r.values.real==null?0:cropped(r,mm).v.real;
+ return (fit.length?fit:all).filter(r=>Math.abs(r.focal/top-1)<.06).sort((a,b)=>(b.values.real!=null)-(a.values.real!=null)||(kind==='finished'?worth(b)-worth(a):0)||like.has(b)-like.has(a)||Math.abs(a.focal-top)-Math.abs(b.focal-top))[0]};
 // Cropping keeps the pixels but uses fewer of them: finer sizes of the smaller picture, and coarser noise.
 const FINER=['centre','peaked','finest','texture','real'],COARSER=['grain','colour noise','halo','fringes'],WHOLE=['corners','worst','distortion','dark','fringes','sideways tilt','upright tilt'];
 const cropped=(r,mm)=>{const part=Math.min(r.focal/mm,1),k=part>1/NEAR?1:part,v={...r.values};
@@ -169,7 +169,7 @@ const legend=(host,list)=>host.replaceChildren(...list.map(c=>el('span',{style:`
 
 const most=Object.fromEntries(KINDS.map(([k])=>[k,Math.max(1,...D.rows.filter(r=>r.kind===k).flatMap(r=>[r.values.real||0,r.values.centre||0]))]));
 function hero(){
- const list=now(),best=list.filter(c=>c.v.real!=null).sort((a,b)=>b.v.real-a.v.real),[a,b]=best,times=b&&a.v.real/b.v.real,at=`At ${Math.round(state.mm)} mm, `;
+ const list=now(),best=list.filter(c=>c.v.real!=null&&c.r.focal<=state.mm*NEAR).sort((a,b)=>b.v.real-a.v.real),[a,b]=best,times=b&&a.v.real/b.v.real,at=`At ${Math.round(state.mm)} mm, `;
  $('finding').textContent=!b?'Camera sharpness test':times<1.05?`${at}${a.name} and ${b.name} show about the same real detail`:`${at}${a.name} shows ${num(times,1)} times the real detail of ${b.name}`;
  $('lead').textContent=`In the centre of ${state.kind==='RAW'?'RAW files':'finished photos'}. Every camera photographed the same printed chart from about the same spot, 2.2 m away. Values are line widths per picture height (LW/PH).`;
  $('hero').replaceChildren(...list.map(c=>{const v=c.v,w=x=>`width:${(x||0)/most[state.kind]*78}%`,all=D.rows.filter(r=>r.cam===c.id&&r.kind===state.kind).sort((a,b)=>a.focal-b.focal);
@@ -253,12 +253,13 @@ function lines(host,list,o){
  if(o.pick)pad.addEventListener('click',e=>{const b=svg.getBoundingClientRect(),px=(e.clientX-b.left)*W/b.width;o.pick(xs.reduce((a,c)=>Math.abs(X(c)-px)<Math.abs(X(a)-px)?c:a,xs[0]))});
  pad.addEventListener('pointerleave',()=>{cross.setAttribute('visibility','hidden');hush()});svg.append(pad);host.replaceChildren(svg)
 }
-const steps=Array.from({length:91},(_,i)=>+(Math.exp(Math.log(20)+i/90*Math.log(130/20))).toFixed(1));
+// The zooms that the chart shows, in mm.
+const FROM=13,TO=240,steps=Array.from({length:141},(_,i)=>+(Math.exp(Math.log(FROM)+i/140*Math.log(TO/FROM))).toFixed(1));
 function zoom(){
  const list=cams.map(c=>({...c,pts:steps.map(mm=>[mm,look(c.id,state.kind,mm)]).filter(([mm,l])=>l?.v.real!=null&&l.r.focal<=mm*NEAR).map(([mm,l])=>[mm,l.v.real]),
-  dots:D.rows.filter(r=>r.cam===c.id&&r.kind===state.kind&&r.values.real!=null&&r.focal>=20&&r.focal<=130).map(r=>[r.focal,r.values.real,own(r)])})).filter(s=>s.pts.length);
+  dots:D.rows.filter(r=>r.cam===c.id&&r.kind===state.kind&&r.values.real!=null&&r.focal>=FROM&&r.focal<=TO).map(r=>[r.focal,r.values.real,own(r)])})).filter(s=>s.pts.length);
  const top=Math.ceil(Math.max(...list.flatMap(s=>[...s.pts,...s.dots].map(p=>p[1])))/1000)*1000;legend($('zoomkey'),list);
- lines($('zoom'),list,{h:400,names:innerWidth>640,here:state.mm>=20&&state.mm<=130?state.mm:0,pick:go,x:[20,130],fx:Math.log,y:[0,top],ys:Array.from({length:top/1000+1},(_,i)=>i*1000),xs:STOPS,unit:'Focal length, mm (35 mm equivalent)',title:x=>`At ${Math.round(x)} mm`,label:'Real detail at every focal length for each camera'})
+ lines($('zoom'),list,{h:400,names:innerWidth>640,here:state.mm>=FROM&&state.mm<=TO?state.mm:0,pick:go,x:[FROM,TO],fx:Math.log,y:[0,top],ys:Array.from({length:top/1000+1},(_,i)=>i*1000),xs:STOPS,unit:'Focal length, mm (35 mm equivalent)',title:x=>`At ${Math.round(x)} mm`,label:'Real detail at every focal length for each camera'})
 }
 function curves(){
  const list=now().filter(c=>c.curves.edges),at=Array.from({length:101},(_,i)=>i*50);legend($('curvekey'),list);

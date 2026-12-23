@@ -370,7 +370,7 @@ def finds_middle():
     import analysis as a
 
     camera, lines = Camera(), []
-    for focal in (24, 35, 70):
+    for focal in (24, 35, 70, 230, 340):
         green = a.planes(camera.photo((0.0, 0.0, 2210.0), focal, 0.35, False))[1]
         found = chart.locate_middle(green)
         away = np.hypot(*(np.array(found["centre"]) - (600, 400))) / found["scale"] if found else 9999.0
@@ -387,6 +387,27 @@ def finds_middle():
     off = np.hypot(*(np.array(found["centre"]) - (600, 400))) / found["scale"] if found else 9999.0
     lines.append(close("a round lamp is not the middle sheet, mm away", round(float(off), 1), 0, 6))
     return lines
+
+
+def far_away():
+    """Real detail of an ultra-wide photo agrees with a longer one that is equally blurred and noisy."""
+    import photos
+    from PIL import Image
+
+    camera, found = Phone(), {}
+    with tempfile.TemporaryDirectory() as home:
+        for focal in (13, 35):
+            light = 0.45 * camera.photo((0.0, 0.0, 2210.0), focal, 1.0, False)
+            light = np.clip(light + camera.random.normal(0, 0.02, light.shape), 0, 1)
+            values = np.where(light <= 0.0031308, light * 12.92, 1.055 * light ** (1 / 2.4) - 0.055)
+            path = Path(home) / f"{focal}.png"
+            Image.fromarray(np.uint8(np.round(values * 255))).convert("RGB").save(path)
+            found[focal] = photos.measure(path)["values"]
+    true = found[35]["real"]
+    return [
+        close("real detail from far away", round(found[13].get("real", 0)), true, 0.08 * true),
+        close("no edge sharpness from far away", int("centre" in found[13]), 0, 0),
+    ]
 
 
 def explains_missing_raw():
@@ -536,7 +557,7 @@ def main(part="all"):
     print("\n".join(line for _, lines in results for line in lines))
     good = [good for good, _ in results]
     if part != "camera":
-        known = known_extras() + finds_middle() + known_quality() + whole_report()
+        known = known_extras() + finds_middle() + far_away() + known_quality() + whole_report()
         good += [passed for passed, _ in known]
         print("\n".join(line for _, line in known))
         good.append(explains_missing_raw())
