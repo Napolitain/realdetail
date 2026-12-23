@@ -168,16 +168,37 @@ def locate_middle(green):
     # The visible part of the wall may be from 0.6 to 6 m wide.
     widths = np.geomspace(600, 6000, 28)
     likely = [likeness(small, columns / wide * DISC)[middle] for wide in widths]
-    best = int(np.argmax([part.max() for part in likely]))
-    part = likely[best]
-    if part.max() < 0.75:
+    corner = (middle[0].start, middle[1].start)
+    for best in np.argsort([-part.max() for part in likely]):
+        part = likely[best]
+        if part.max() < 0.75:
+            return {}
+        # A lamp or a stain can look like the disc, but has no black squares beside it.
+        spots, count = ndimage.label(part > part.max() * 0.85)
+        peaks = ndimage.maximum_position(part, spots, range(1, count + 1))
+        peaks = [at for at in peaks if has_squares(small, np.add(at, corner), columns / widths[best])]
+        if peaks:
+            break
+    else:
         return {}
     # Other sheets may be in view too: take the one nearest to the middle of the photo.
-    spots, count = ndimage.label(part > part.max() * 0.85)
-    peaks = ndimage.maximum_position(part, spots, range(1, count + 1))
     row, column = min(peaks, key=lambda at: math.hypot(at[0] - part.shape[0] / 2, at[1] - part.shape[1] / 2))
     place = ((middle[1].start + column + 0.5) * step, (middle[0].start + row + 0.5) * step)
     return {"centre": place, "scale": columns / widths[best] * step}
+
+
+def has_squares(small, place, scale):
+    """Whether there is a dark square on both sides of a disc, with white around it."""
+
+    def light(across, reach):
+        row, column = place + np.array([0, across * scale])
+        size = max(reach * scale, 0.5)
+        rows = slice(max(round(row - size), 0), round(row + size) + 1)
+        part = small[rows, max(round(column - size), 0) : round(column + size) + 1]
+        return float(part.mean()) if part.size else 1.0
+
+    paper = min(light(-20, 1.5), light(20, 1.5))
+    return max(light(-95, 12), light(95, 12)) < 0.5 * paper
 
 
 def guide(found, shape, focal, least=NEAR):

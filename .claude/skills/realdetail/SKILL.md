@@ -144,7 +144,11 @@ For more than two cameras, or phones whose app crops or processes, put all photo
 folder for each camera, with a folder inside for each series, such as `raw` and `heif`,
 and run `CHECK photos FOLDER`. It measures every photo in the same way, whatever took it,
 and writes `report.md` and `all-values.csv`: MTF50, MTF50P, MTF10, texture, overshoot,
-grain, fringes, distortion and dark corners. Always take two series at each focal length:
+grain, fringes, distortion and dark corners, and also whole contrast curves, how fine the
+detail is that was really printed, how much texture the software keeps, halos, false
+colours, blotches, differences between directions and sides, and RAW against finished.
+"Real detail up to" is the most honest number: noise, sharpening and invented detail do
+not raise it. Always take two series at each focal length:
 RAW, which shows lens and sensor, and HEIF, or JPEG without HEIF, which shows everything
 the camera does. Give all the numbers, also those that do not fit a simple story.
 

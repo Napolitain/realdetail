@@ -127,7 +127,7 @@ def with_green(frame, green):
     import numpy as np
 
     class Developed(np.ndarray):
-        green = None
+        green = colours = None
 
     photo = frame.view(Developed)
     photo.green = green

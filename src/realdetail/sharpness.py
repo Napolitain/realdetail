@@ -9,6 +9,7 @@ from chart import EDGE, NAMES, SENSOR, SPAN, SQUARE, TILT
 from scipy import ndimage
 
 STEP = 0.25  # pixels between points of the combined edge
+GRID = np.linspace(0, 0.5, 65)  # cycles per pixel, for whole curves
 GREEN = 0.00055  # mm, wavelength
 
 
@@ -69,11 +70,15 @@ def edge_mtf50(values, along, across, details=None):
         half = top + int(np.argmax(contrast[top:] < contrast[top] / 2))
         # Beyond the edge, sharpened photos get a bright line before the plain paper.
         plain = float(np.median(np.concatenate([levels[-8:]])))
+        smooth = ndimage.uniform_filter1d(levels, 3)
+        over = max(float(smooth.max()) - plain, 0.0)
         details.append({
+            "curve": np.interp(GRID, cycles, contrast),
+            "halo": float((smooth > plain + over / 2)[places > peak].sum()) * step,
             "peak": float(contrast[top]),
             "fine": fine,
             "peaked": float(cycles[half]),
-            "overshoot": max(float(ndimage.uniform_filter1d(levels, 3).max()) - plain, 0.0),
+            "overshoot": over,
         })
     high, low = contrast[below - 1], contrast[below]
     return float(cycles[below - 1] + (high - 0.5) / (high - low) * (cycles[1] - cycles[0]))

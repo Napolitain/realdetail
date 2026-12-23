@@ -247,6 +247,93 @@ def whole_report():
     ]
 
 
+def known_quality():
+    """Real and invented detail, halos, colours and noise, each on a photo made with a known amount."""
+    import analysis as a
+    import phone
+    import photos
+    import quality
+    import sharpness
+
+    camera = Phone()
+    clean = 0.45 * camera.photo((0.0, 0.0, 2210.0), 50, 0.8, False)
+    middle = chart.locate_middle(a.planes(clean)[1])
+    random = camera.random
+
+    def look(image):
+        raw = phone.with_green(image, image)
+        edges = []
+        sides = sharpness.measure(raw, middle, 1, edges)["centre"]
+        dots, truth = photos.texture(raw, middle)
+        curve = np.median([edge["curve"] for edge in edges], axis=0)
+        return {
+            "kept": quality.kept(curve, dots),
+            "real": quality.falls_below(truth),
+            "dots": quality.falls_below(dots),
+            "halo": float(np.median([edge["halo"] for edge in edges])),
+            "direction": 200 * (sides[0] - sides[1]) / sum(sides),
+            "curve": curve,
+        }
+
+    plain = look(clean + random.normal(0, 0.002, clean.shape))
+    sharp = look(clean + 1.0 * (clean - ndimage.gaussian_filter(clean, 1.5)))
+    wide = look(clean + 1.0 * (clean - ndimage.gaussian_filter(clean, 3)))
+    # Software that keeps clean edges but smooths busy detail.
+    corner, scale, along = sharpness.layout(clean, middle)
+    y, x = np.mgrid[0 : clean.shape[0], 0 : clean.shape[1]]
+    strong = np.zeros(clean.shape, bool)
+    for way in (-1, 1):
+        across, down = corner["centre"] + way * 95 * scale * along
+        strong |= (np.abs(x - across) < 32 * scale) & (np.abs(y - down) < 32 * scale)
+    soft = ndimage.gaussian_filter(clean, 1.5)
+    smoothed = look(np.where(strong, clean, soft))
+    invented = random.normal(0, 1, clean.shape)
+    invented = ndimage.gaussian_filter(invented, 0.6) - ndimage.gaussian_filter(invented, 1.5)
+    fake = look(clean + 0.05 * invented / invented.std())
+    shaken = look(ndimage.uniform_filter1d(clean, 4, axis=1))
+    true = np.exp(-2 * (np.pi * 0.8 * sharpness.GRID) ** 2) * np.sinc(sharpness.GRID)
+    lines = [
+        close("whole curve, largest error", round(float(np.abs(plain["curve"] - true).max()), 3), 0, 0.05),
+        close("texture kept without processing", round(plain["kept"]), 100, 10),
+        close("texture kept after even sharpening", round(sharp["kept"]), 100, 12),
+        close("smoothed texture is noticed", int(smoothed["kept"] < plain["kept"] - 10), 1, 0),
+        close("invented detail is not real detail", int(fake["real"] < 0.8 * plain["real"]), 1, 0),
+        close("invented detail does not change texture", round(fake["dots"] / plain["dots"], 2), 1, 0.08),
+        close("wide halos are wider", int(wide["halo"] > 1.2 * sharp["halo"]), 1, 0),
+        close("equal in both directions", round(plain["direction"], 1), 0, 4),
+        close("sideways shake is noticed", int(shaken["direction"] < -15), 1, 0),
+    ]
+
+    def pair(size):
+        made = []
+        for _ in range(2):
+            grain = random.normal(0, 1, clean.shape)
+            grain = ndimage.gaussian_filter(grain, size) if size else grain
+            made.append(clean + 0.004 * grain / grain.std())
+        return quality.noise(*made, middle)
+
+    fine, spots = pair(0), pair(2.5)
+    level = float(np.median(clean))
+    true = 100 * 0.004 / level * np.sqrt(8e6 / clean.size) * np.sqrt(level / 0.4)
+    lines.append(close("grain of the wall", round(fine["grain"], 2), true, 0.1 * true))
+    lines.append(close("fine grain has no blotches", round(fine["blotches"], 2), 1, 0.12))
+    lines.append(close("blotches are noticed", int(spots["blotches"] > 1.8 and spots["smoothed"]), 1, 0))
+    colours = np.repeat(clean[..., None], 3, axis=2).astype(np.float32)
+    found = []
+    for amount in (0, 1):
+        photo = phone.mosaic(colours, None, [0, 0, 0], 1.0, 0)
+        # Red moved by a pixel, as bad colour processing does.
+        photo.colours = colours if not amount else np.dstack([np.roll(clean, 1, 1), clean, clean])
+        found.append(quality.false_colours(photo, middle))
+    lines.append(close("no false colours in grey", round(found[0], 2), 0, 0.1))
+    lines.append(close("false colours are noticed", int(found[1] > 3), 1, 0))
+    even = {name: (0.2, 0.2) for name in chart.NAMES}
+    tilted = even | {"top right": (0.1, 0.1), "bottom right": (0.1, 0.1)}
+    lines.append(close("a soft right side", round(quality.tilt(tilted)[0], 1), 66.7, 0.1))
+    lines.append(close("top and bottom alike", round(quality.tilt(tilted)[1], 1), 0, 0.1))
+    return lines
+
+
 def finds_middle():
     """Whether the middle sheet is found, not another one, from close to far."""
     import analysis as a
@@ -259,6 +346,15 @@ def finds_middle():
         lines.append(close(f"middle sheet at {focal} mm, mm away", round(float(away), 1), 0, 6))
         scale = focal / chart.SENSOR * 1200 / 2210
         lines.append(close("    its size", round(float(found.get("scale", 0) / scale), 2), 1, 0.12))
+    # Something round on the wall that looks more like a disc than the real ones.
+    y, x = np.mgrid[0 : green.shape[0], 0 : green.shape[1]]
+    radius = chart.DISC * green.shape[1] / np.geomspace(600, 6000, 28)[14]
+    away = np.hypot(x - 600, y - 580)
+    green = np.where(away < 2 * radius, 0.9, green)
+    green[away <= radius] = 0.0
+    found = chart.locate_middle(green)
+    off = np.hypot(*(np.array(found["centre"]) - (600, 400))) / found["scale"] if found else 9999.0
+    lines.append(close("a round lamp is not the middle sheet, mm away", round(float(off), 1), 0, 6))
     return lines
 
 
@@ -409,7 +505,7 @@ def main(part="all"):
     print("\n".join(line for _, lines in results for line in lines))
     good = [good for good, _ in results]
     if part != "camera":
-        known = known_extras() + finds_middle() + whole_report()
+        known = known_extras() + finds_middle() + known_quality() + whole_report()
         good += [passed for passed, _ in known]
         print("\n".join(line for _, line in known))
         good.append(explains_missing_raw())
