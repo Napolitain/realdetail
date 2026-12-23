@@ -145,8 +145,17 @@ folder for each camera, with a folder inside for each series, such as `raw` and 
 and run `CHECK photos FOLDER`. It measures every photo in the same way, whatever took it,
 and writes `report.html`, a page with charts and close-ups, `report.md` and
 `all-values.csv`. Photos it has measured are remembered in `.measured` folders, so adding
-a camera is quick. `names.json` in FOLDER gives cameras their names and lists those still
-to come; `notes.md` holds remarks for the page. It has: MTF50, MTF50P, MTF10, texture, overshoot,
+a camera is quick. `names.json` in FOLDER gives cameras their names, real lenses and order,
+and lists those still to come; `notes.md` holds remarks for the page. The start of
+`scripts/cameras.py` describes both. Set `"changes lenses": true` for a camera with
+interchangeable lenses: each lens that its files name then gets its own line.
+
+The page has a zoom slider. Every camera is always shown: a phone without a photo at that
+zoom has its closest wider photo cropped, and a real zoom lens is estimated from the photos
+on both sides, and cropped only beyond its longest zoom. Say which values are estimated or
+cropped when you give them.
+
+The report has: MTF50, MTF50P, MTF10, texture, overshoot,
 grain, fringes, distortion and dark corners, and also whole contrast curves, how fine the
 detail is that was really printed, how much texture the software keeps, halos, false
 colours, blotches, differences between directions and sides, and RAW against finished.

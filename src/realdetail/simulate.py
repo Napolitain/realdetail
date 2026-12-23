@@ -221,6 +221,7 @@ def known_extras():
 
 def whole_report():
     """A folder with a finished photo and a broken one gives values, and says what failed."""
+    import cameras
     import photos
     from PIL import Image
 
@@ -232,13 +233,20 @@ def whole_report():
         folder = Path(home) / "made-up" / "jpeg"
         folder.mkdir(parents=True)
         picture = Image.fromarray(np.uint8(np.round(values * 255))).convert("RGB")
-        picture.save(folder / "chart.jpg", quality=97, subsampling=0)
+        about = Image.Exif()
+        about.get_ifd(34665)[41989] = 33
+        picture.save(folder / "chart.jpg", quality=97, subsampling=0, exif=about)
         (folder / "broken.jpg").write_text("no photo")
-        text = photos.report(Path(home), 2210)
+        text = cameras.report(Path(home), 2210)
         page = (Path(home) / "report.html").read_text()
-        again = photos.report(Path(home), 2210)
+        again = cameras.report(Path(home), 2210)
         kept = len(list((folder / ".measured").glob("measure-*")))
         found = photos.measure(folder / "chart.jpg")["values"]
+        # A camera that changes lenses gets one line for every lens.
+        about.get_ifd(34665).update({42036: "Made up 24-70mm", 42034: (24.0, 70.0, 2.8, 2.8)})
+        picture.save(folder / "zoom.jpg", quality=97, subsampling=0, exif=about)
+        (Path(home) / "names.json").write_text('{"made-up": {"name": "Made up", "changes lenses": true}}')
+        lenses = cameras.report(Path(home), 2210)
     frequencies = np.linspace(0.01, 0.6, 2000)
     contrast = np.exp(-2 * (np.pi * blur * frequencies) ** 2) * np.sinc(frequencies)
     true = float(frequencies[np.argmax(contrast < 0.5)]) * 2 * light.shape[0]
@@ -251,8 +259,12 @@ def whole_report():
         close("texture in a finished photo", round(found["texture"]), true, 0.12 * true),
         close("no overshoot without sharpening", round(found["overshoot"], 1), 0, 2),
         close("report names the camera and the broken file", int("made-up jpeg" in text and "broken.jpg" in text), 1, 0),
+        close("focal length comes from the file", int("| 33 | made-up jpeg" in text), 1, 0),
+        close("zoom that the file leaves out is measured", cameras.focal_length(27, 49.0), 49, 0),
+        close("each lens on its own", int("made-up Made up 24-70mm jpeg" in lenses), 1, 0),
+        close("unnamed lens on its own", int("made-up unknown lens jpeg" in lenses), 1, 0),
         close("measured photos are remembered", int(again == text and kept > 0), 1, 0),
-        close("the page has the data and pictures", int("made-up" in page and page.count("data:image/jpeg") == 2), 1, 0),
+        close("the page has the data and pictures", int("made-up" in page and page.count("data:image/") == 4), 1, 0),
     ]
 
 

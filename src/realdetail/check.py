@@ -538,9 +538,9 @@ def main():
         chart.make(options.file)
         print(f"Wrote {options.file}: instructions and five sheets, A4")
     elif options.step == "photos":
-        import photos
+        import cameras
 
-        print(photos.report(options.folder.expanduser(), options.distance))
+        print(cameras.report(options.folder.expanduser(), options.distance))
     elif options.step == "compare":
         compare(options.checks, options.zoom)
     elif options.step == "zoom":
