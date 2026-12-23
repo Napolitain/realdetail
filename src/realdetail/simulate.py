@@ -241,10 +241,13 @@ def whole_report():
         page = (Path(home) / "report.html").read_text()
         again = cameras.report(Path(home), 2210)
         kept = len(list((folder / ".measured").glob("measure-*")))
-        found = photos.measure(folder / "chart.jpg")["values"]
+        whole_photo = photos.measure(folder / "chart.jpg")
+        found, corners = whole_photo["values"], whole_photo.get("corners", [])
         # A camera that changes lenses gets one line for every lens.
         about.get_ifd(34665).update({42036: "Made up 24-70mm", 42034: (24.0, 70.0, 2.8, 2.8)})
+        about.get_ifd(34665).update({33434: 0.01, 33437: 2.8, 34855: 200})
         picture.save(folder / "zoom.jpg", quality=97, subsampling=0, exif=about)
+        shot = cameras.lens(folder / "zoom.jpg")[3]
         (Path(home) / "names.json").write_text('{"made-up": {"name": "Made up", "changes lenses": true}}')
         lenses = cameras.report(Path(home), 2210)
     frequencies = np.linspace(0.01, 0.6, 2000)
@@ -268,7 +271,10 @@ def whole_report():
         close("each lens on its own", int("made-up Made up 24-70mm jpeg" in lenses), 1, 0),
         close("unnamed lens on its own", int("made-up unknown lens jpeg" in lenses), 1, 0),
         close("measured photos are remembered", int(again == text and kept > 0), 1, 0),
-        close("the page has the data and pictures", int("made-up" in page and page.count("data:image/") == 4), 1, 0),
+        close("four different corner close-ups", len(set(corners)), 4, 0),
+        close("corner close-ups are on the page", sum(corner in page for corner in corners), 4, 0),
+        close("exposure comes from the file", int(shot == {"seconds": 0.01, "aperture": 2.8, "iso": 200}), 1, 0),
+        close("the page has the data and pictures", int("made-up" in page and page.count("data:image/") == 8), 1, 0),
     ]
 
 

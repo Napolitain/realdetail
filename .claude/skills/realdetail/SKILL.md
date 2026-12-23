@@ -153,7 +153,9 @@ interchangeable lenses: each lens that its files name then gets its own line.
 The page has a zoom slider. Every camera is always shown: a phone without a photo at that
 zoom has its closest wider photo cropped, and a real zoom lens is estimated from the photos
 on both sides, and cropped only beyond its longest zoom. Say which values are estimated or
-cropped when you give them.
+cropped when you give them. It can lay two cameras over each other with a line to drag, shows
+close-ups of the four outer sheets from the closest photo that has all five, and tells how
+much of the detail that good eyes can see reaches a phone, a 4K screen and prints.
 
 The report has: MTF50, MTF50P, MTF10, texture, overshoot,
 grain, fringes, distortion and dark corners, and also whole contrast curves, how fine the

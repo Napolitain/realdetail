@@ -229,9 +229,11 @@ def measure(path):
             values |= {"corners": float(np.median(corners)), "worst": min(corners)}
             values["sideways tilt"], values["upright tilt"] = quality.tilt(sides)
             values["worst place"] = min(a.ALL_CORNERS, key=lambda n: a.level(sides[n]))
+        corner_places, sheet_scale, _ = sharpness.layout(raw, whole)
         bent = extras.distortion(raw, whole)
         values["distortion"] = bent["percent"] if bent else None
         values["dark"] = extras.dark_corners(raw, whole)
+        known_view["corners"] = [page.piece(raw, corner_places[n], sheet_scale) for n in a.ALL_CORNERS]
         values["fringes"] = max(a.color_fringes(raw, chart.windows(whole, green.shape)).values()) / height * 1000
     whole_curves = {"edges": curve} | (dict(zip(("dots", "truth"), dots, strict=True)) if dots else {})
     return known_view | {"values": values, "curves": whole_curves}

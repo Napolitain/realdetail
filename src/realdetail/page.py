@@ -25,7 +25,7 @@ def jpeg(light):
 
 
 def piece(raw, place, scale):
-    """The same part of the middle sheet from any camera, at the same size and brightness."""
+    """The same part of the sheet at `place` from any camera, at the same size and brightness."""
     left, top, width, height = PIECE
     x, y = round(place[0] + left * scale), round(place[1] + top * scale)
     part = (slice(max(y, 0), y + round(height * scale)), slice(max(x, 0), x + round(width * scale)))

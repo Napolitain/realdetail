@@ -34,7 +34,7 @@ def series(path, folder):
 
 
 def lens(path):
-    """What the file says: equivalent focal length or 0, name of the lens, and its shortest and longest zoom."""
+    """What the file says: equivalent focal length or 0, name and zoom range of the lens, and the exposure."""
     try:
         if path.suffix.lower() in RAW:
             tags = phone.exif(path)
@@ -48,9 +48,15 @@ def lens(path):
         found = tags.get(41989)
         reach = [round(float(mm), 1) for mm in (tags.get(42034) or ())[:2]]
         name = str(tags.get(42036) or "").strip("\0 ")
-        return float(found[0] if isinstance(found, tuple) else found or 0), name, reach
+        speed = tags.get(34855)
+        shot = {
+            "seconds": float(tags.get(33434) or 0),
+            "aperture": round(float(tags.get(33437) or 0), 1),
+            "iso": int((speed[0] if isinstance(speed, tuple) else speed) or 0),
+        }
+        return float(found[0] if isinstance(found, tuple) else found or 0), name, reach, shot
     except (OSError, SyntaxError, TypeError, ValueError, ZeroDivisionError):
-        return 0.0, "", []
+        return 0.0, "", [], {"seconds": 0, "aperture": 0, "iso": 0}
 
 
 def focal_length(written, seen, lenses=()):
@@ -131,7 +137,7 @@ def report(folder, distance):
         for item in results:
             item["camera"] = item["path"].relative_to(folder).parts[0]
             item["series"] = series(item["path"], folder)
-            item["stated"], item["lens"], item["reach"] = lens(item["path"])
+            item["stated"], item["lens"], item["reach"], item["shot"] = lens(item["path"])
             about = names.get(item["camera"], {})
             item["lenses"] = about["lenses"] if isinstance(about.get("lenses"), list) else []
             # On a camera that changes lenses, every lens is compared on its own.
@@ -155,9 +161,9 @@ def report(folder, distance):
     with (folder / "all-values.csv").open("w", newline="") as file:
         writer = csv.writer(file)
         start = ["camera", "lens", "series", "kind", "megapixels", "focal", "photos", "spread", "scale"]
-        writer.writerow([*start[:-2], "spread %", "px/mm", *VALUES.values()])
+        writer.writerow([*start[:-2], "spread %", "px/mm", "seconds", "aperture", "iso", *VALUES.values()])
         for r in rows:
-            writer.writerow([*(r[name] for name in start), *(r["values"].get(name) for name in VALUES)])
+            writer.writerow([*(r[name] for name in start), *r["shot"].values(), *(r["values"].get(name) for name in VALUES)])
     return text
 
 
@@ -187,6 +193,8 @@ def row(key, items, grain):
         "scale": round(float(np.median([item["scale"] for item in items])), 2),
         "smoothed": bool(grain and grain["smoothed"]),
         "crop": typical["crop"],
+        "corners": typical.get("corners") or next((i["corners"] for i in items if i.get("corners")), None),
+        "shot": typical["shot"],
         "view": typical["view"],
         "lines": typical["lines"],
         "curves": {name: np.median([one[name] for one in curves], axis=0).round(4).tolist() for name in names},

@@ -48,6 +48,12 @@ select{font:inherit;font-size:13px;color:var(--soft);background:var(--bg);border
 .view{position:relative;overflow:hidden;aspect-ratio:4/3;border-radius:4px;background:#0002;width:100%;border:0;padding:0;display:block;cursor:zoom-in}
 .views figure.big{grid-column:1/-1}.big .view{cursor:zoom-out}
 .view img{position:absolute;max-width:none;border-radius:0;background:none}
+.duo{display:flex;flex-wrap:wrap;gap:10px 22px;align-items:end;margin-top:18px}.duo label{font-size:13px;color:var(--soft);flex:1 1 200px}.duo select{display:block;width:100%;min-height:44px;font-size:16px;color:var(--ink)}
+#stage{position:relative;overflow:hidden;aspect-ratio:3/2;max-height:80vh;border-radius:4px;background:#0002;margin-top:14px;cursor:ew-resize;touch-action:pan-y;user-select:none}
+#stage>div{position:absolute;inset:0}#stage img{position:absolute;max-width:none;pointer-events:none}
+#stage hr{position:absolute;top:0;bottom:0;width:3px;margin:0 0 0 -1.5px;border:0;background:#fff;box-shadow:0 0 0 1px #0006}
+#stage span{position:absolute;bottom:10px;background:#000b;color:#fff;font-size:14px;font-weight:600;padding:4px 10px;border-radius:14px}
+.see td{min-width:112px;vertical-align:top;text-align:left}.see th{text-align:left}.see u{display:block;height:9px;border-radius:0 4px 4px 0;background:var(--line);margin-top:5px;overflow:hidden}.see u i{display:block;height:100%;background:var(--c)}.see b{font-size:15px}
 .crops{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,280px),1fr));gap:22px 18px;margin-top:24px}
 figure{margin:0}figure img{display:block;width:100%;border-radius:4px;background:#ddd}
 figcaption{font-size:14px;margin-top:7px;line-height:1.35}figcaption b{display:flex;align-items:center;gap:7px}
@@ -79,15 +85,19 @@ summary{cursor:pointer;font-weight:650;min-height:44px;display:flex;align-items:
 <section class="band first"><div class="key"><span style="--c:var(--ink)"><i></i>Real detail: matches what was printed</span><span style="--c:var(--ink)"><i class="pale"></i>Edge sharpness (MTF50): software can boost it</span></div>
 <div id="hero"></div><p class="soft" id="missing"></p></section>
 <section class="band wash"><h2>Zoom into the photos</h2><p>Move the slider: all cameras zoom together, centred on the middle sheet. Without a photo at that zoom, you see the closest wider one, cropped; a real zoom lens would show more detail there. Click a photo to enlarge it.</p><div class="views" id="views"></div></section>
-<section class="band"><h2>Close-up: the same 7 cm of paper</h2><p>Each picture shows the same part of the middle sheet at the same size and brightness. Compare it with what was printed. Good cameras keep the small dots; heavy processing merges them or draws bright outlines.</p><div class="crops" id="crops"></div></section>
+<section class="band"><h2>Two cameras, one picture</h2><p>Drag across the picture: left of the line is one camera, right of it the other. Both show the same piece of wall at the same size, at the zoom chosen above.</p>
+<div class="duo"><label>Left<select id="left"></select></label><label>Right<select id="right"></select></label><label>How close<input type="range" id="near" min="0" max="100" value="82"></label><label>Line<input type="range" id="line" min="0" max="100" value="50"></label></div><div id="stage"></div><p class="soft" id="duotext"></p></section>
+<section class="band wash"><h2>Close-up: the same 7 cm of paper</h2><p>Each picture shows the same part of the middle sheet at the same size and brightness. Compare it with what was printed. Good cameras keep the small dots; heavy processing merges them or draws bright outlines.</p><div class="crops" id="crops"></div></section>
+<section class="band"><h2>Close-up in the corners</h2><p>The same drawing, on the four outer sheets. Lenses are weakest there. It needs photos that show all five sheets, about 35 to 50 mm, so each camera shows its closest one to the chosen zoom. In 35 mm photos these sheets are about two thirds of the way to the edge, not in the very corner.</p><div class="pick" id="corner" role="group" aria-label="Corner" style="margin-top:16px"></div><div class="crops" id="corners"></div><p class="soft" id="nocorner"></p></section>
 <section class="band wash"><h2>Real detail through the zoom</h2><p>What you get at every zoom, in the centre, in LW/PH. Dots are photos we took; filled dots are real lenses. Between them, a phone crops its closest wider photo, so its line falls until the next lens takes over. A camera with a real zoom lens is estimated from the photos on both sides, and cropped only beyond its longest zoom.</p><div id="zoomkey" class="key" style="margin-top:18px"></div><div id="zoom"></div></section>
-<section class="band"><h2>Contrast at every fineness</h2><p>Further right means finer detail. A line above 100% was sharpened. When texture falls while edges stay high, software smooths away detail. The last chart shows how much of the photo was really on the paper: the rest is noise or invented.</p><div id="curvekey" class="key" style="margin-top:18px"></div><div class="trio" id="curves"></div></section>
-<section class="band wash"><h2>What processing adds</h2><p>The finished photo compared with the RAW file of the same lens, in the centre. Edges can look much sharper while real detail stays at ×1.</p>
+<section class="band"><h2>Will I see it?</h2><p>How much of the detail that good eyes can see each camera delivers, when the whole photo fills a screen or a print at the chosen zoom. 100% means more pixels or a better lens would not look sharper there.</p><div class="scroll" id="see"></div></section>
+<section class="band wash"><h2>Contrast at every fineness</h2><p>Further right means finer detail. A line above 100% was sharpened. When texture falls while edges stay high, software smooths away detail. The last chart shows how much of the photo was really on the paper: the rest is noise or invented.</p><div id="curvekey" class="key" style="margin-top:18px"></div><div class="trio" id="curves"></div></section>
+<section class="band"><h2>What processing adds</h2><p>The finished photo compared with the RAW file of the same lens, in the centre. Edges can look much sharper while real detail stays at ×1.</p>
 <div class="key" style="margin-top:18px"><span style="--c:var(--ink)"><i></i>Real detail</span><span style="--c:var(--ink)"><i class="pale"></i>Edge sharpness</span></div><div id="process"></div></section>
-<section class="band"><h2>Everything else that matters</h2><p id="metricsfor" class="soft"></p><div class="grid" id="metrics"></div></section>
-<section class="band wash"><h2>Read this before judging</h2><ul class="notes" id="notes"></ul>
+<section class="band wash"><h2>Everything else that matters</h2><p id="metricsfor" class="soft"></p><div class="grid" id="metrics"></div></section>
+<section class="band"><h2>Read this before judging</h2><ul class="notes" id="notes"></ul>
 <details><summary>Photos that could not be measured</summary><ul id="problems"></ul></details></section>
-<section class="band"><h2>All values</h2><p class="soft">Every series, also those not used in the charts. (?) means uncertain: the chart was small in the photo, there was only one photo, or the photos differ by over 15%.</p><div id="tables"></div></section>
+<section class="band wash"><h2>All values</h2><p class="soft">Every series, also those not used in the charts. (?) means uncertain: the chart was small in the photo, there was only one photo, or the photos differ by over 15%.</p><div id="tables"></div></section>
 <div id="tip" hidden></div>
 <script>{
 const D=/*DATA*/null;
@@ -101,9 +111,11 @@ const many=n=>D.cameras.filter(c=>c.name===n).length>1;
 const cams=D.cameras.map((c,i)=>({...c,name:many(c.name)?`${c.name}, ${c.lens}`:c.name,glass:c.lens,c:`var(--c${i%8})`}));
 const STOPS=[24,35,50,85,115],LOW=Math.max(12,Math.min(...D.rows.map(r=>r.focal))),HIGH=300;
 const KINDS=[['finished','Finished photo'],['RAW','RAW']];
-const state={mm:35,kind:'finished',own:{}};
+const state={mm:35,kind:'finished',own:{},corner:'top left'};
 D.rows.forEach((r,i)=>r.id=i);
 const series=r=>r.series.replace(/^(raw|heif|jpeg)-?/,'').replaceAll('-',' ').replace(/^f(?=\d)/,'f/');
+const speed=t=>t>=.4?`${num(t,1)} s`:`1/${Math.round(1/t)} s`;
+const shot=r=>[r.shot.aperture&&!/f\d/.test(r.series)&&`f/${r.shot.aperture}`,r.shot.seconds&&speed(r.shot.seconds),r.shot.iso&&`ISO\u00a0${r.shot.iso}`].filter(Boolean).join(', ');
 const format=r=>r.kind==='RAW'?'RAW':/heif/.test(r.series)?'HEIF':'JPEG';
 const about=r=>[`${r.focal} mm`,format(r),series(r).replace(/\d+mp/,''),`${r.megapixels}\u00a0MP`].filter(Boolean).join(', ')+(r.doubt?' (?)':'');
 // Each camera is shown by one series: for RAW the size of its finished photos, then the one with most lenses.
@@ -168,8 +180,36 @@ function views(){
    mid=(from,size,seen)=>seen<size?Math.min(from+size-seen/2,Math.max(from+seen/2,0)):from+size/2,cx=mid(x0,W,wide),cy=mid(y0,H,tall);
   k.f.firstChild.style.aspectRatio=W/H;
   for(const[n,[x,y,w,h]]of[[k.a,c.r.view.wholeAt],[k.b,c.r.view.sheetAt]])n.style.cssText=`left:${((x-cx)/wide+.5)*100}%;top:${((y-cy)/tall+.5)*100}%;width:${w/wide*100}%;height:${h/tall*100}%`;
-  k.text.textContent=`${c.pair?`picture cropped from ${c.r.focal} mm`:how(c)}, ${what(c.r)}${c.r.lens?`. ${c.r.lens}`:''}`}
+  k.text.textContent=`${c.pair?`picture cropped from ${c.r.focal} mm`:how(c)}, ${what(c.r)}${shot(c.r)?`. ${shot(c.r)}`:''}${c.r.lens?`. ${c.r.lens}`:''}`}
  const f=list.map(c=>cards[c.id].f),h=$('views');if(f.length!==h.children.length||f.some((n,i)=>h.children[i]!==n))h.replaceChildren(...f)
+}
+// Two photos on top of each other, both placed in mm around the middle sheet.
+function duo(){
+ const list=now();
+ for(const[id,n]of[['left',0],['right',1]]){const box=$(id),old=state[id]??list[n]?.id,had=list.some(c=>c.id===old)?old:list.find(c=>c.id!==state[id==='left'?'right':'left'])?.id;
+  box.replaceChildren(...list.map(c=>el('option',{value:c.id},c.name)));box.value=had;state[id]??=had}
+ const near=$('near').value/100,wide=1500*(75/1500)**near,tall=wide/1.5,cx=-90*near,cy=-39*near,cut=$('line').value;
+ const two=['left','right'].map(id=>list.find(c=>c.id===$(id).value));if(two.some(c=>!c))return $('stage').replaceChildren();
+ const place=(n,[x,y,w,h])=>{n.style.cssText=`left:${((x-cx)/wide+.5)*100}%;top:${((y-cy)/tall+.5)*100}%;width:${w/wide*100}%;height:${h/tall*100}%`;return n};
+ const key=two.map(c=>c.r.id).join();if($('stage').dataset.key!==key){$('stage').dataset.key=key;
+  $('stage').replaceChildren(...two.map(c=>el('div',{},el('img',{alt:`Photo of ${c.name}`,src:c.r.view.whole}),el('img',{alt:'',src:c.r.view.sheet}))),el('hr'),el('span',{style:'left:10px'},two[0].name),el('span',{style:'right:10px'},two[1].name))}
+ two.forEach((c,i)=>{const layer=$('stage').children[i];place(layer.children[0],c.r.view.wholeAt);place(layer.children[1],c.r.view.sheetAt)});
+ $('stage').children[1].style.clipPath=`inset(0 0 0 ${cut}%)`;$('stage').children[0].style.clipPath=`inset(0 ${100-cut}% 0 0)`;$('stage').children[2].style.left=cut+'%';
+ $('duotext').textContent=two.map(c=>`${c.name}: ${c.r.focal} mm photo, ${what(c.r)}, ${shot(c.r)}`).join('. ')+'.';
+}
+const CORNERS=['top left','top right','bottom left','bottom right'];
+function corners(){
+ const n=CORNERS.indexOf(state.corner),far=r=>Math.abs(Math.log(r.focal/state.mm)),list=cams.map(c=>({...c,r:D.rows.filter(r=>r.cam===c.id&&r.kind===state.kind&&r.corners).sort((a,b)=>far(a)-far(b))[0]}));
+ for(const b of $('corner').children)b.setAttribute('aria-pressed',b.dataset.v===state.corner);
+ const have=list.filter(c=>c.r),fig=(src,name,small,c)=>el('figure',{style:`--c:${c}`},el('img',{src,alt:`Corner close-up: ${name}`}),el('figcaption',{},el('b',{},el('span',{class:'dot'}),name),el('span',{class:'soft'},small)));
+ $('corners').replaceChildren(...have.map(c=>fig(c.r.corners[n],c.name,`${c.r.focal} mm photo, ${what(c.r)}. Corners ${num(c.r.values.corners)}${more(c.r,'corners')}, centre ${num(c.r.values.centre)}${more(c.r,'centre')} LW/PH`,c.c)));
+ const none=list.filter(c=>!c.r).map(c=>c.name);$('nocorner').textContent=none.length?`No ${state.kind==='RAW'?'RAW file':'photo'} with all five sheets: ${none.join(', ')}.`:'';
+}
+// Good eyes separate lines of one arc minute: [use, picture height in cm, distance in cm].
+const USES=[['Phone screen',7,30],['27-inch 4K screen',33.6,60],['A3 print',29.7,40],['A2 print, close',42,40]].map(([n,h,d])=>[n,`${num(h)} cm high, seen from ${d} cm`,2*Math.atan(h/2/d)*180/Math.PI*60]);
+function see(){
+ $('see').replaceChildren(el('table',{class:'see'},el('thead',{},el('tr',{},el('th',{},'Camera'),...USES.map(([n,t,need])=>el('th',{},el('b',{},n),el('br'),t,el('br'),`needs ${num(Math.round(need/10)*10)} LW/PH`)))),
+  el('tbody',{},...now().map(c=>el('tr',{style:`--c:${c.c}`},el('td',{},el('b',{},c.name),el('br'),el('span',{class:'soft'},how(c))),...USES.map(([,,need])=>{const p=c.v.real==null?null:Math.min(100,100*c.v.real/need);return el('td',{},el('b',{},p==null?'–':num(p)+'%'),el('u',{},el('i',{style:`width:${p||0}%`})))}))))))
 }
 let same='';
 function crops(){
@@ -274,14 +314,17 @@ function bar(){
  for(const b of $('mm').children)b.setAttribute('aria-pressed',Math.abs(b.dataset.v/state.mm-1)<.02);for(const b of $('kind').children)b.setAttribute('aria-pressed',b.dataset.v===state.kind);
  $('dots').replaceChildren(...spots().map(r=>el('i',{class:own(r)?'own':'',style:`left:${toBar(r.focal)/10}%;--c:${cams.find(c=>c.id===r.cam).c}`})))
 }
-const draw=()=>{bar();hero();views();crops();metrics();zoom();curves()};
+const draw=()=>{bar();hero();views();duo();crops();corners();metrics();zoom();see();curves()};
+for(const id of['left','right'])$(id).addEventListener('change',e=>{state[id]=e.target.value;duo()});for(const id of['near','line'])$(id).addEventListener('input',duo);
+const slide=e=>{const b=$('stage').getBoundingClientRect();$('line').value=(e.clientX-b.left)/b.width*100;duo()};
+$('stage').addEventListener('pointerdown',e=>{$('stage').setPointerCapture(e.pointerId);slide(e)});$('stage').addEventListener('pointermove',e=>{if(e.buttons||e.pointerType==='mouse'&&e.buttons)slide(e)});
 let wait=0;const go=mm=>{state.mm=Math.min(HIGH,Math.max(LOW,mm));state.own={};if(!wait)wait=requestAnimationFrame(()=>{wait=0;draw()})};
 $('slider').addEventListener('input',e=>go(LOW*Math.exp(e.target.value/1000*SPAN)));
 $('dots').addEventListener('click',e=>{const b=$('dots').getBoundingClientRect(),x=(e.clientX-b.left)/b.width*1000;go(spots().map(r=>r.focal).reduce((a,c)=>Math.abs(toBar(c)-x)<Math.abs(toBar(a)-x)?c:a))});
 const hop=way=>{const l=[...new Set(spots().filter(own).map(r=>r.focal))].sort((a,b)=>way*(a-b)).find(f=>way*(f-state.mm)>state.mm*.02);if(l)go(l)};
 $('before').addEventListener('click',()=>hop(-1));$('after').addEventListener('click',()=>hop(1));
 const pick=(id,list,act)=>$(id).replaceChildren(...list.map(([v,t])=>{const b=el('button',{type:'button','data-v':v,id:`${id}-${v}`},t);b.addEventListener('click',()=>act(v));return b}));
-pick('mm',STOPS.map(v=>[v,String(v)]),go);pick('kind',KINDS.filter(k=>D.rows.some(r=>r.kind===k[0])),v=>{state.kind=v;draw()});
+pick('corner',CORNERS.map(c=>[c,c[0].toUpperCase()+c.slice(1)]),v=>{state.corner=v;corners()});pick('mm',STOPS.map(v=>[v,String(v)]),go);pick('kind',KINDS.filter(k=>D.rows.some(r=>r.kind===k[0])),v=>{state.kind=v;draw()});
 if(!D.rows.some(r=>r.kind==='finished'))state.kind='RAW';
 const fixed=['Real detail: at finer sizes, less than half of what the photo shows was really on the paper. Noise, sharpening and invented detail do not raise it.','Focal lengths are measured from the chart, so they differ a little from what a camera says. Values of a real zoom lens between two photos are estimated, not measured. A + marks the most that the pixels of a photo can hold: the true value is not known. Cropped values are calculated: a crop keeps the pixels but uses fewer of them, so sharpness per picture height falls and noise gets coarser.','Finished photos have unknown contrast curves, so their numbers are a little less exact than those of RAW files.','“Corners” are the outer sheets of the chart, not always the corners of the photo.'];
 $('notes').replaceChildren(...[...D.notes,...fixed].map(t=>el('li',{},t)));
