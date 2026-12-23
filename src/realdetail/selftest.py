@@ -15,8 +15,11 @@ from scipy.special import erf
 SHAPE = (1600, 2400)
 
 
-def write_dng(path, image, orientation, equivalent=35):
-    """A small RAW file whose colours start with green, red, as some phones write them."""
+def write_dng(path, image, orientation, equivalent=35, stops=0):
+    """A small RAW file whose colours start with green, red, as some phones write them.
+
+    An image with three colours is written as already developed, `stops` too dark.
+    """
 
     def table(entries, start):
         """One TIFF directory at `start`; long values follow it."""
@@ -39,7 +42,7 @@ def write_dng(path, image, orientation, equivalent=35):
     def ratio(tag, above, below):
         return tag, 5, 1, struct.pack("<II", above, below)
 
-    height, width = image.shape
+    height, width, *colours = image.shape
     matrix = b"".join(struct.pack("<ii", v, 1) for v in (1, 0, 0, 0, 1, 0, 0, 0, 1))
     model = b"Made up\0"
     main = [long(254, 0), long(256, width), long(257, height), short(258, 16), short(259, 1), short(262, 32803)]
@@ -47,10 +50,25 @@ def write_dng(path, image, orientation, equivalent=35):
     main += [long(278, height), long(279, image.size * 2), long(34665, 2048), short(33421, 2, 2)]
     main += [(33422, 1, 4, bytes([1, 0, 2, 1])), (50706, 1, 4, bytes([1, 4, 0, 0])), (50708, 2, 8, model)]
     main += [short(50714, 64), short(50717, 1023), (50721, 10, 9, matrix)]
+    if colours:
+        main = [entry for entry in main if entry[0] not in (258, 262, 277, 33421, 33422, 50714)]
+        main += [short(258, 16, 16, 16), short(262, 34892), short(277, 3)]
+        main += [(50730, 10, 1, struct.pack("<ii", stops, 1))]
     about = [ratio(33437, 169, 100), ratio(37386, 817, 100)] + ([short(41989, equivalent)] if equivalent else [])
     data = (b"II*\0" + struct.pack("<I", 8) + table(main, 8)).ljust(2048, b"\0")
     data = (data + table(about, 2048)).ljust(4096, b"\0")
     path.write_bytes(data + image.astype("<u2").tobytes())
+
+
+def developed_raw():
+    """Phones can store developed photos too dark, and say by how much."""
+    image = np.full((400, 600, 3), 60)
+    image[100:200] = 120
+    with tempfile.TemporaryDirectory() as home:
+        path = Path(home) / "developed.dng"
+        write_dng(path, image, 1, stops=2)
+        frame = phone.load(path, 35)[0]
+    return np.median(frame[:50]), np.median(frame[120:180])
 
 
 def reads_raw(orientation):
@@ -176,6 +194,9 @@ def main():
     with tempfile.TemporaryDirectory() as folder:
         write_dng(Path(folder) / "photo.dng", np.full((600, 800), 500), 1, equivalent=None)
         about = phone.load(Path(folder) / "photo.dng", 35)[1]
+    dim, light = developed_raw()
+    checks.append(abs(dim - 4 * 60 / 1023) < 0.003 and abs(light - 4 * 120 / 1023) < 0.003)
+    print(f"{'pass' if checks[-1] else 'FAIL'}  phone RAW file that is stored too dark")
     checks.append(about["focal"] == 35 and abs(about["sensor"] - 8.08) < 0.01)
     print(f"{'pass' if checks[-1] else 'FAIL'}  phone RAW file without equivalent focal length")
     print(f"{sum(checks)} of {len(checks)} passed")

@@ -172,12 +172,18 @@ def load(path, chosen):
     """The photo and what the file says about the lens."""
     import rawpy
 
-    about = details(exif(path), chosen)
+    tags = exif(path)
+    about = details(tags, chosen)
     try:
         with rawpy.imread(str(path)) as raw:
             image = raw.raw_image_visible
             black = list(raw.black_level_per_channel)
-            frame = mosaic(image, raw.raw_pattern, black, float(raw.white_level), raw.sizes.flip)
+            white = float(raw.white_level)
+            if image.ndim == 3:
+                # Developed photos can be stored much darker than they are: BaselineExposure (DNG tag 50730)
+                # says by how many stops. iPhones store them 7 times darker.
+                white /= 2 ** max(float(tags.get(50730) or 0), 0)
+            frame = mosaic(image, raw.raw_pattern, black, white, raw.sizes.flip)
     except rawpy.LibRawError as problem:
         raise Stop(f"cannot read {Path(path).name}: {problem}") from None
     return frame, about
