@@ -140,6 +140,14 @@ Unplug the phone before using the Sony camera.
 as two lenses. Both must be finished first. For a fair result, photograph the same wall
 in the same light, one right after the other, at the same equivalent focal length.
 
+For more than two cameras, or phones whose app crops or processes, put all photos in one
+folder for each camera, with a folder inside for each series, such as `raw` and `heif`,
+and run `CHECK photos FOLDER`. It measures every photo in the same way, whatever took it,
+and writes `report.md` and `all-values.csv`: MTF50, MTF50P, MTF10, texture, overshoot,
+grain, fringes, distortion and dark corners. Always take two series at each focal length:
+RAW, which shows lens and sensor, and HEIF, or JPEG without HEIF, which shows everything
+the camera does. Give all the numbers, also those that do not fit a simple story.
+
 Besides MTF50 it compares the finest visible detail (MTF10), distortion, dark corners,
 colour fringes, grain, and light collected per second. These are also in each report.
 They describe RAW files, not the finished JPEG photos. Pass on its warnings about

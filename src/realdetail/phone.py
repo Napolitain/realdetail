@@ -98,8 +98,10 @@ def exif(path):
     return tags
 
 
-def details(tags, chosen):
-    """Aperture, equivalent focal length, and width of a 4:3 sensor in mm.
+def details(tags, chosen, share=0.8):
+    """Aperture, equivalent focal length, and width of the sensor in mm.
+
+    `share` is width by diagonal: 0.8 for the 4:3 sensors of phones.
 
     Some phones leave out the equivalent focal length: then it is the `chosen` lens.
     """
@@ -116,8 +118,20 @@ def details(tags, chosen):
         "aperture": f"{aperture:.2f}".rstrip("0").rstrip("."),
         "focal": equivalent,
         "seconds": number(33434),
-        "sensor": real / equivalent * DIAGONAL * 0.8,
+        "sensor": real / equivalent * DIAGONAL * share,
     }
+
+
+def with_green(frame, green):
+    """Keeps the green of every pixel next to a photo that has it, for finer measurements."""
+    import numpy as np
+
+    class Developed(np.ndarray):
+        green = None
+
+    photo = frame.view(Developed)
+    photo.green = green
+    return photo
 
 
 def mosaic(image, pattern, black, white, flip):
@@ -128,9 +142,14 @@ def mosaic(image, pattern, black, white, flip):
     if image.ndim == 3:
         # Already developed into colours: keep one colour for each pixel, like a sensor.
         image = (image[..., :3] - np.float32(black[:3])) / (white - np.float32(black[:3]))
-        flat = image[..., 1].copy()
+        full = image[..., 1]
+        flat = full.copy()
         flat[0::2, 0::2], flat[1::2, 1::2] = image[0::2, 0::2, 0], image[1::2, 1::2, 2]
-        image, pattern = flat, np.array([[0, 1], [3, 2]])
+        rows, columns = (side // 2 * 2 for side in flat.shape)
+        if flip == 3:
+            # Turned around, the colours start with blue: lay them out again instead.
+            return mosaic(np.ascontiguousarray(image[::-1, ::-1]), None, [0, 0, 0], 1.0, 0)
+        return with_green(flat[:rows, :columns], full[:rows, :columns])
     else:
         if pattern is None or pattern.shape != (2, 2):
             raise Stop("this RAW file has an unusual colour layout that cannot be measured")

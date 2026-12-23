@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.11"
-# dependencies = ["numpy>=2", "scipy>=1.14", "rawpy>=0.24", "pillow>=11"]
+# dependencies = ["numpy>=2", "scipy>=1.14", "rawpy>=0.24", "pillow>=11", "pillow-heif>=0.20"]
 # ///
 """Runs the steps of the camera check. The camera is reached only through `cdb`."""
 
@@ -502,6 +502,9 @@ def main():
     for one in (fixed, pocket):
         one.add_argument("--far", action="store_true", help="accept a chart that fills only half of the width")
         one.add_argument("--centre", action="store_true", help="measure only the middle sheet")
+    folder = steps.add_parser("photos", help="measure a folder of chart photos, one folder for each camera")
+    folder.add_argument("folder", type=Path)
+    folder.add_argument("--distance", type=float, default=2210, help="mm from the lens to the wall")
     pair = steps.add_parser("compare", help="two finished checks side by side")
     pair.add_argument("zoom", type=int, help="35 mm equivalent, such as 35")
     pair.add_argument("--checks", nargs=2, default=[], help="names of their folders")
@@ -534,6 +537,10 @@ def main():
 
         chart.make(options.file)
         print(f"Wrote {options.file}: instructions and five sheets, A4")
+    elif options.step == "photos":
+        import photos
+
+        print(photos.report(options.folder.expanduser(), options.distance))
     elif options.step == "compare":
         compare(options.checks, options.zoom)
     elif options.step == "zoom":

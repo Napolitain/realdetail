@@ -6,6 +6,7 @@ their contrast. Only green pixels are used, undeveloped and unsharpened.
 
 import numpy as np
 from chart import EDGE, NAMES, SENSOR, SPAN, SQUARE, TILT
+from scipy import ndimage
 
 STEP = 0.25  # pixels between points of the combined edge
 GREEN = 0.00055  # mm, wavelength
@@ -17,6 +18,8 @@ def edge_mtf50(values, along, across, details=None):
     Each pixel has a position along and across the expected edge, in pixels. `details`
     gets the highest contrast, above 1 if software sharpened the edge, and MTF10.
     """
+    if len(across) < 100:
+        return None  # Too small in the photo.
     reach = float(np.abs(across).max())
     centre = np.zeros(1)
     # Follow the edge, also when the lens bends it slightly. The second pass starts
@@ -39,7 +42,12 @@ def edge_mtf50(values, along, across, details=None):
         centre = np.polyfit(*np.transpose(points), degree)
     offset = across - np.polyval(centre, along)
     near = np.abs(offset) < reach * 0.7
-    profile = binned(values[near], offset[near], STEP)
+    step = STEP
+    profile = binned(values[near], offset[near], step)
+    if profile is None:
+        # Short edges of a small chart do not reach every quarter of a pixel.
+        step = 2 * STEP
+        profile = binned(values[near], offset[near], step)
     if profile is None:
         return None
     places, levels = profile
@@ -48,16 +56,25 @@ def edge_mtf50(values, along, across, details=None):
     peak = middle[np.abs(np.convolve(spread, np.ones(5), "same")).argmax()]
     window = np.cos(np.clip((middle - peak) / (reach * 0.6), -1, 1) * np.pi / 2) ** 2
     spectrum = np.abs(np.fft.rfft(spread * window, 4096))
-    cycles = np.fft.rfftfreq(4096, STEP)
+    cycles = np.fft.rfftfreq(4096, step)
     # Averaging into steps and taking differences blur a little: undo that.
-    contrast = spectrum / spectrum[0] / np.maximum(np.sinc(cycles * STEP) ** 2, 0.1)
+    contrast = spectrum / spectrum[0] / np.maximum(np.sinc(cycles * step) ** 2, 0.1)
     below = int(np.argmax(contrast < 0.5))
     if not 0 < below or cycles[below] > 1.2:
         return None
     if details is not None:
         faint = int(np.argmax(contrast < 0.1))
         fine = float(cycles[faint]) if faint and cycles[faint] <= 1.2 else None
-        details.append({"peak": float(contrast[:below].max()), "fine": fine})
+        top = int(np.argmax(contrast[:below]))
+        half = top + int(np.argmax(contrast[top:] < contrast[top] / 2))
+        # Beyond the edge, sharpened photos get a bright line before the plain paper.
+        plain = float(np.median(np.concatenate([levels[-8:]])))
+        details.append({
+            "peak": float(contrast[top]),
+            "fine": fine,
+            "peaked": float(cycles[half]),
+            "overshoot": max(float(ndimage.uniform_filter1d(levels, 3).max()) - plain, 0.0),
+        })
     high, low = contrast[below - 1], contrast[below]
     return float(cycles[below - 1] + (high - 0.5) / (high - low) * (cycles[1] - cycles[0]))
 
@@ -69,7 +86,7 @@ def binned(values, places, step):
     index = np.floor((places - places.min()) / step).astype(int)
     count = np.bincount(index)
     inner = slice(2, len(count) - 2)
-    if len(count) < 12 or (count[inner] == 0).any():
+    if len(count) < 9 or (count[inner] == 0).any():
         return None
     mean = np.bincount(index, values)[inner] / count[inner]
     return np.bincount(index, places)[inner] / count[inner], mean
@@ -80,6 +97,10 @@ def green_pixels(raw, x, y, reach):
     top, left = max(int(y - reach), 0), max(int(x - reach), 0)
     part = raw[top : int(y + reach) + 1, left : int(x + reach) + 1]
     rows, columns = np.mgrid[top : top + part.shape[0], left : left + part.shape[1]]
+    full = getattr(raw, "green", None)
+    if full is not None:
+        part = full[top : top + part.shape[0], left : left + part.shape[1]]
+        return part.ravel().astype(float), columns.ravel().astype(float), rows.ravel().astype(float)
     green = (rows + columns) % 2 == 1
     return part[green].astype(float), columns[green].astype(float), rows[green].astype(float)
 

@@ -155,25 +155,29 @@ def locate(green):
 
 
 def locate_middle(green):
-    """Finds only the middle sheet, for a camera too close to see the others.
+    """Finds only the middle sheet, for a camera too close or too far for the whole chart.
 
     Returns its place and a first idea of the pixels of `green` for each mm.
     """
-    step = max(1, round(green.shape[1] / 600))
+    step = max(1, round(green.shape[1] / 1200))
     height, width = (side // step * step for side in green.shape)
     small = green[:height, :width].reshape(height // step, step, width // step, step).mean((1, 3))
     small = small / max(float(np.percentile(small, 95)), 1e-6)
     rows, columns = small.shape
     middle = (slice(rows // 4, rows * 3 // 4), slice(columns // 4, columns * 3 // 4))
-    best = (0.75, None, None)
-    # The visible part of the wall may be from 0.6 to 1.7 m wide.
-    for wide in np.geomspace(600, 1700, 14):
-        likely = likeness(small, columns / wide * DISC)[middle]
-        row, column = np.unravel_index(likely.argmax(), likely.shape)
-        if likely[row, column] > best[0]:
-            place = ((middle[1].start + column + 0.5) * step, (middle[0].start + row + 0.5) * step)
-            best = (likely[row, column], place, columns / wide * step)
-    return {"centre": best[1], "scale": best[2]} if best[1] else {}
+    # The visible part of the wall may be from 0.6 to 6 m wide.
+    widths = np.geomspace(600, 6000, 28)
+    likely = [likeness(small, columns / wide * DISC)[middle] for wide in widths]
+    best = int(np.argmax([part.max() for part in likely]))
+    part = likely[best]
+    if part.max() < 0.75:
+        return {}
+    # Other sheets may be in view too: take the one nearest to the middle of the photo.
+    spots, count = ndimage.label(part > part.max() * 0.85)
+    peaks = ndimage.maximum_position(part, spots, range(1, count + 1))
+    row, column = min(peaks, key=lambda at: math.hypot(at[0] - part.shape[0] / 2, at[1] - part.shape[1] / 2))
+    place = ((middle[1].start + column + 0.5) * step, (middle[0].start + row + 0.5) * step)
+    return {"centre": place, "scale": columns / widths[best] * step}
 
 
 def guide(found, shape, focal, least=NEAR):
