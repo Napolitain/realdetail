@@ -24,6 +24,8 @@ Needs [uv](https://docs.astral.sh/uv/).
 ```sh
 uv sync
 uv run realdetail charts charts          # PDF files to print
+uv run realdetail profiles               # known cameras, and which one is connected
+uv run realdetail calibrate              # put the connected camera in the right place
 uv run realdetail shoot plan.toml        # take and check the photos of a test plan
 uv run realdetail measure FOLDER         # measure photos, write FOLDER/report.html and setup.md
 uv run realdetail setup FOLDER           # only setup.md: light, distance, angles and doubts
@@ -85,12 +87,26 @@ Use RAW and HEIF together if the camera can, with 10 bits if it has them, and:
 - Flash, timer, filters, beauty and watermarks off. Keep other processing as it comes, since the
   finished photo is there to show it.
 
+**Profiles: each camera is explored once.** [profiles/](profiles/) holds what is known about a camera:
+its app, where to tap for each zoom, its settings and file formats. `shoot` and `calibrate` both read
+it, so a plan only names it: `profile = "vivo-x200-ultra"`. If a camera has none, the `camera-profile`
+skill lets an AI agent explore it through adb or cdb, write the profile, and try it out with
+`realdetail profiles --try NAME`. What the camera cannot do by itself, such as turning a zoom ring, is
+an `ask` in the profile: the program says it and waits for Enter. A profile that names a model is
+only ever used with that model.
+
+**`realdetail calibrate`** is the first part of `shoot` alone, with the same loop and limits: it guides
+until the camera stands right, shows a table, and removes its photos. `--ref SESSION` takes distance
+and light from an earlier session. `--path PHOTO` checks photos that exist. It ends with 0 only if
+the camera stands right, and an unknown angle or place does not pass.
+
 **First: one photo to check the setup.** At the longest zoom, the harness takes one photo, says
 the distance, angle and light, and deletes it again on the camera and here. It stops if the camera
 is over 5 cm beside, above or below the disc, even if it is parallel to the wall (and says how
 many cm to move), points over 1 degree beside the disc (and says how to turn it), is rolled by
 over 2 degrees, over 8% too near or far, at the wrong zoom, or if the light is 4 times more or
-less than `lux` in the plan. `--anyway` goes on. Later sessions are also compared with the first
+less than `lux` in the plan. In a terminal it waits for Enter and checks again, until all is right.
+`--anyway` goes on. Later sessions are also compared with the first
 check, which is far more exact: 1% in distance, 1 degree, and 15% in light. At a long zoom only
 the middle sheet is in view, so the angle is usually right within 1 degree, but one phone lens was
 2 off. With all five sheets it is steadier. For cameras used by hand it takes the first photo that

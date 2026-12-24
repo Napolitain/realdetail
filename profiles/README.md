@@ -1,36 +1,48 @@
-# Camera Profiles
+# Camera profiles
 
-Reusable, `plan.toml`-compatible camera profiles for `realdetail calibrate`.
+What is known about each camera, found out once. `realdetail shoot` and `realdetail calibrate` read it.
+The `camera-profile` skill makes new ones, and adds to them.
 
-- Keep **device serial numbers, personal paths, and private notes out of git**. Match connected cameras by `match_model` / `match_manufacturer` (for Android `adb`) or `how = "sony"` (for `cdb`).
-- When a connected camera has no profile here yet, the `calibrate` skill discovers its camera app / zoom step / capabilities and creates `profiles/<camera-id>.toml`.
-
-## Fields
+This folder is public. Never write serial numbers, names, places, private paths or screenshots here.
 
 ```toml
-name = "My Phone"
-folder = "my-phone"
-series = "photo-mode"
-how = "phone"                 # "phone" (adb), "sony" (cdb), or "hand"
-match_model = "MyPhone"       # optional substring match on `ro.product.model`
-match_manufacturer = "Brand"  # optional substring match on `ro.product.manufacturer`
-app = "com.example.camera"    # required for phone: nothing is tapped unless in front
-distance = 2210               # mm from lens to chart
-paper = "a4"                  # a4, letter, or a3
-lux = 80                      # optional target lux
-voice = ""                    # optional: "en" or "fr"
-files = ["raw", "heif"]       # optional expected formats
-bits = 0                      # optional minimum HEIF bit depth
-# shutter = [2594, 720]       # optional shutter tap coordinates
-# screen = [832, 0, 2752, 1440] # optional live preview rect for guided calibration
-# settings = []               # optional cdb settings for Sony cameras
-steps = [{ zoom = 85 }]       # calibration runs at the longest zoom
+# profiles/my-phone.toml
+name = "My phone"
+series = "photo-mode"                # folder for its photos, such as the mode
+how = "phone"                        # phone (adb), sony (cdb) or hand
+match_model = "SM-S948"              # part of the model: no other camera is ever used
+match_manufacturer = "samsung"
+files = ["raw", "heif"]              # what each photo must give, or everything stops
+bits = 10                            # least bits for each colour of a HEIF
 
-[tolerances]
-distance = 0.04               # relative (4%)
-sideways = 1.0                # degrees
-upright = 1.0                 # degrees
-roll = 2.0                    # degrees
-lux_ratio = 4.0               # max ratio vs target lux
-position_mm = 50.0            # mm beside/above/below disc
+# Only phones
+app = "com.sec.android.app.camera/"  # nothing is tapped unless this app is in front
+start = "com.sec.android.app.camera/.Camera"  # opens it
+setup = [[1200, 2900]]               # taps for the right mode, once. Repeating them must be harmless
+shutter = [720, 2594]                # leave out to use the volume key
+screen = [832, 0, 2752, 1440]        # live picture in a screenshot held sideways: left, top, right, bottom
+saves = "/sdcard/DCIM/Camera"        # where the phone puts its photos
+
+# Only Sony
+settings = ["mode=manual", "iso=640"]  # for the photos only; cdb puts the old ones back
+
+# What needs a hand: the program says it, and waits for Enter
+ask = ["Turn on RAW in the settings of the camera app."]
+
+steps = [
+    { zoom = 23, taps = [[2300, 899]] },
+    { zoom = 46, taps = [[2300, 700, 2300, 500, 300]] },  # a swipe: from x, y to x, y in milliseconds
+    { zoom = 70, ask = "Turn the zoom ring to 70 mm." },
+]
+
+[notes]  # anything else worth knowing. The programs do not read it
+explored = "2026-12-24, camera app 16.1"
 ```
+
+- `folder` is the name of the file, unless the profile says another one.
+- `zoom` is the 35 mm equivalent that the chart shows, not the number on the button.
+- The taps of a step must work from any other step.
+- `screen` turns on the guided calibration and the fast capture.
+- A plan can replace any value, and `zooms = [225, 35]` in a plan takes only some steps.
+- Several profiles can fit one phone, such as one for each camera app. Then choose with `--profile`.
+- Distance, paper and light belong to a session, not to a camera.

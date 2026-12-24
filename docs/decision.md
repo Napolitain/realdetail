@@ -41,6 +41,10 @@ and are the owner's to correct.
 | 2026-12-24 | We must focus before each photo. This step should be fast. | If focusing has a mistake, multiple shots with focus each time will help find the median best. | High |
 | 2026-12-24 | Calibration must always be done, and done again, until it fits the requirement. The loop is, calibration -> control (loop until OK), then shoot | Starting calibration must always finish, fairly fast to a good point. | Medium |
 | 2026-12-24 | Whenever we see a new phone, new camera, requiring new automation in harness, we may save the complete automated script then. Ideally, AI agent should discover the automation and then write a script fully aligned with the phone controls and allow hyper accurate reproduction | User must be able eventually to just run a script to capture | High |
+| 2026-12-24 | Camera profiles are in `profiles/`, in git, and both `calibrate` and `shoot` use them. They hold no serial numbers. | A camera should be explored once, and then everything runs from a script. | Not stated |
+| 2026-12-24 | If a camera has no profile, an AI agent explores it, a phone through adb and a Sony through cdb, and writes one. More can be added later, or explored again. | Camera apps differ from phone to phone, and Sony cameras are quite custom. | Not stated |
+| 2026-12-24 | A step that needs a hand is part of the script, which waits for Enter. | Everything else should be automatic. | Not stated |
+| 2026-12-24 | `calibrate` uses the loop of `shoot`, and always deletes its photos. | It had a loop of its own, which left photos on the phone and let wrong ones pass. | Not stated |
 
 ## Website
 

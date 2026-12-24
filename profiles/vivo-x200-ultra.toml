@@ -1,19 +1,28 @@
+# vivo X200 Ultra with its own camera app, in photo mode, phone held sideways.
 name = "vivo X200 Ultra"
-folder = "vivo-x200-ultra"
 series = "jpeg-zoom-buttons"
 how = "phone"
 match_model = "V2454A"
 match_manufacturer = "vivo"
-app = "com.android.camera"
-distance = 2210
-paper = "a4"
+app = "com.android.camera/"
+screen = [832, 0, 2752, 1440]  # where the live picture is
 files = ["jpeg"]
-steps = [{ zoom = 230 }]
 
-[tolerances]
-distance = 0.04
-sideways = 1.0
-upright = 1.0
-roll = 2.0
-lux_ratio = 4.0
-position_mm = 50.0
+# A second tap on a button goes to its next zoom. Each step first taps another lens, twice,
+# because the first tap may only wake the camera app.
+steps = [
+    { zoom = 225, taps = [[720, 2224], [720, 2224], [1048, 2224]] },
+    { zoom = 195.9, taps = [[720, 2224], [720, 2224], [884, 2224], [884, 2224]] },
+    { zoom = 166.5, taps = [[720, 2224], [720, 2224], [884, 2224]] },
+    { zoom = 132.3, taps = [[556, 2224], [556, 2224], [720, 2224], [720, 2224]] },
+    { zoom = 83.3, taps = [[556, 2224], [556, 2224], [720, 2224]] },
+    { zoom = 69.6, taps = [[720, 2224], [720, 2224], [556, 2224], [556, 2224], [556, 2224]] },
+    { zoom = 49.7, taps = [[720, 2224], [720, 2224], [556, 2224], [556, 2224]] },
+    { zoom = 34.8, taps = [[720, 2224], [720, 2224], [556, 2224]] },
+    { zoom = 27.6, taps = [[556, 2224], [556, 2224], [392, 2224], [392, 2224]] },
+    { zoom = 13.8, taps = [[556, 2224], [556, 2224], [392, 2224]] },
+]
+
+[notes]
+source = "The plan of the outdoor test of 2026-12-24, which took photos with these taps."
+missing = "Not known yet: how to open the app and choose the mode (`start`, `setup`), and whether RAW, HEIF or 10 bits work."

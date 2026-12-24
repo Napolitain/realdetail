@@ -1,479 +1,294 @@
-"""Live single-photo calibration loop driven by reusable camera profiles in `profiles/`."""
+"""Puts one camera in the right place, without a test plan, or checks photos that exist.
 
-from __future__ import annotations
+It takes photos with the same loop as `shoot`, and has no limits of its own: they are those of
+`check.py`. So a camera that passes here also passes there.
+"""
 
-import json
-import subprocess
-import tomllib
-from dataclasses import asdict, dataclass, field
+import shutil
+from collections.abc import Callable, Generator
+from contextlib import contextmanager
+from dataclasses import asdict, dataclass, replace
 from pathlib import Path
-from tempfile import TemporaryDirectory
-from typing import Literal
+from tempfile import mkdtemp
 
-from realdetail import aim, chart, check, compare, session, stance
+from realdetail import chart, check, compare, photos, profiles, session, settings, teardown
 from realdetail.cameras import DIAGONAL
-from realdetail.conditions import CLIPPED
+from realdetail.conditions import AWAY, CLIPPED
+from realdetail.outside import Problem
 from realdetail.stance import Seen
 
-OutputFormat = Literal["markdown", "json"]
-Status = Literal["PASS", "WARN", "FAIL"]
-DEFAULT_PROFILES_DIR = Path("profiles")
+UNEVEN = 0.25  # stops between two sides of the chart, from which on the light is worth a look
+Say = Callable[[str], None]
 
 
 @dataclass(frozen=True)
-class Tolerances:
-    """Pass/fail thresholds for the calibration control loop."""
+class Wish:
+    """What the person asked for. What is left out comes from the earlier session, or is the default."""
 
-    distance: float = 0.04  # relative fraction (0.04 = ±4%)
-    sideways: float = 1.0  # degrees
-    upright: float = 1.0  # degrees
-    roll: float = 2.0  # degrees
-    lux_ratio: float = 4.0  # max multiplier vs target/reference lux
-    position_mm: float = 50.0  # mm beside/above/below disc
-
-
-@dataclass(frozen=True)
-class Profile:
-    """Flexible, plan.toml-compatible camera profile for adb, cdb, or manual calibration."""
-
-    path: Path
-    name: str
-    folder: str
-    how: str  # "phone" (adb), "sony" (cdb), or "hand"
-    series: str = "calibration"
-    match_model: str = ""
-    match_manufacturer: str = ""
-    app: str = ""
-    distance: float = 2210.0
-    paper: str = "a4"
+    distance: float | None = None
     lux: float | None = None
-    voice: str = ""
-    shutter: list[int] = field(default_factory=list)
-    screen: list[int] = field(default_factory=list)
-    settings: list[str] = field(default_factory=list)
-    files: list[str] = field(default_factory=list)
-    bits: int = 0
-    steps: list[session.Step] = field(default_factory=list)
-    tolerances: Tolerances = field(default_factory=Tolerances)
-
-    @property
-    def calibration_zoom(self) -> float:
-        return max((step.zoom for step in self.steps), default=50.0)
-
-    def to_device(self) -> session.Device:
-        """Builds a session.Device with keep=False so calibration shots are always removed."""
-        steps = sorted(self.steps, key=lambda s: -s.zoom) or [session.Step(zoom=self.calibration_zoom)]
-        return session.Device(
-            name=self.name,
-            folder=self.folder,
-            how=self.how,
-            steps=steps,
-            series=self.series,
-            app=self.app,
-            shutter=list(self.shutter),
-            settings=list(self.settings),
-            files=list(self.files),
-            bits=self.bits,
-            screen=list(self.screen),
-            voice=self.voice,
-            keep=False,
-        )
-
-
-@dataclass(frozen=True)
-class DetectedDevice:
-    """A camera discovered over adb or cdb."""
-
-    transport: str  # "adb" or "cdb"
-    model: str
-    manufacturer: str = ""
+    paper: str = "a4"
+    ref: Path | None = None
+    camera: str = ""
+    zoom: float | None = None
+    voice: str | None = None
 
 
 @dataclass(frozen=True)
 class Target:
-    """Target values to calibrate toward (defaults or a reference session)."""
+    """Where the camera should be: always straight in front of the disc."""
 
     distance: float
-    zoom: float
-    sideways: float = 0.0
-    upright: float = 0.0
-    roll: float = 0.0
-    right: float = 0.0
-    below: float = 0.0
     lux: float | None = None
+    paper: str = "a4"
+    earlier: compare.StepMetrics | None = None  # how it stood in the earlier session
 
 
 @dataclass(frozen=True)
-class MetricCheck:
-    """One measured calibration metric compared against its target."""
+class Metric:
+    """One line of the table. Its status is OK, WARN, FAIL, UNKNOWN, or nothing if it is only told."""
 
     label: str
+    unit: str
     current: float | None
     target: float | None
-    delta: float | None
-    unit: str
-    status: Status
+    status: str
+    earlier: float | None = None
 
 
 @dataclass(frozen=True)
 class Evaluation:
-    """Full result of evaluating one calibration photo."""
+    """What one photo says about the setup."""
 
     photo: str
-    chart_found: bool
-    passed: bool
-    metrics: list[MetricCheck]
-    move: str
-    issues: list[str]
+    state: str  # PASS, ADJUST, UNSURE or LOST
+    metrics: list[Metric]
+    todo: list[str]
+
+    @property
+    def passed(self) -> bool:
+        return self.state == "PASS"
+
+    def as_json(self) -> dict[str, object]:
+        return asdict(self) | {"passed": self.passed}
 
 
-def _float_val(raw: object, default: float) -> float:
-    return float(raw) if isinstance(raw, (int, float)) and not isinstance(raw, bool) else default
+LOST = "the middle sheet was not found: point the camera at it, and clear the view"
+UNSURE = (
+    "angle and place are not known, because too little of the middle sheet is clear: clear the view, and check again"
+)
 
 
-def _int_list(raw: object) -> list[int]:
-    if not isinstance(raw, list):
-        return []
-    return [int(x) for x in raw if isinstance(x, (int, float)) and not isinstance(x, bool)]
-
-
-def _str_list(raw: object) -> list[str]:
-    if not isinstance(raw, list):
-        return []
-    return [str(x) for x in raw]
-
-
-def _parse_steps(raw: object) -> list[session.Step]:
-    if not isinstance(raw, list):
-        return []
-    steps: list[session.Step] = []
-    for item in raw:
-        if not isinstance(item, dict):
-            continue
-        zoom = item.get("zoom")
-        if not isinstance(zoom, (int, float)) or isinstance(zoom, bool):
-            continue
-        raw_taps = item.get("taps", [])
-        taps = [_int_list(t) for t in raw_taps if isinstance(t, list)] if isinstance(raw_taps, list) else []
-        steps.append(session.Step(zoom=float(zoom), taps=taps))
-    return steps
-
-
-def _parse_tolerances(raw: object) -> Tolerances:
-    if not isinstance(raw, dict):
-        return Tolerances()
-    return Tolerances(
-        distance=_float_val(raw.get("distance"), 0.04),
-        sideways=_float_val(raw.get("sideways"), 1.0),
-        upright=_float_val(raw.get("upright"), 1.0),
-        roll=_float_val(raw.get("roll"), 2.0),
-        lux_ratio=_float_val(raw.get("lux_ratio"), 4.0),
-        position_mm=_float_val(raw.get("position_mm"), 50.0),
+def aim_for(wish: Wish, camera: str, zoom: float) -> Target:
+    """The target, with distance and light of an earlier session if one is named."""
+    distance = wish.distance if wish.distance is not None else 2210.0
+    if wish.ref is None:
+        return Target(distance, wish.lux, wish.paper)
+    name = wish.camera or camera
+    side = compare.load_side(wish.ref, compare.Query(camera=name, distance=distance, paper=wish.paper))
+    near = min(side.steps, key=lambda step: abs(step.zoom / zoom - 1), default=None)
+    if near is None or abs(near.zoom / zoom - 1) > check.ZOOMED:
+        raise Problem(f"{wish.ref} has no photos of {name or 'a camera'} near {zoom:g} mm")
+    planned = side.planned_distance or distance
+    # The estimate has the same error for the same lens, so it is the better target, unless the file
+    # names the focal length of a whole lens for a cropped photo.
+    there = near.distance_est
+    was = there if there is not None and abs(there / planned - 1) < check.ZOOMED else planned
+    return Target(
+        wish.distance if wish.distance is not None else was,
+        wish.lux if wish.lux is not None or near.lux is None else float(f"{near.lux:.2g}"),
+        wish.paper,
+        near,
     )
 
 
-def load_profile(path: Path) -> Profile:
-    """Loads one TOML camera profile."""
-    data = tomllib.loads(path.read_text(encoding="utf-8"))
-    how = str(data.get("how", "phone"))
-    if how not in ("phone", "sony", "hand"):
-        raise ValueError(f"{path.name}: `how` must be phone, sony, or hand")
-    lux_raw = data.get("lux")
-    lux = float(lux_raw) if isinstance(lux_raw, (int, float)) and not isinstance(lux_raw, bool) else None
-    bits_raw = data.get("bits", 0)
-    bits = int(bits_raw) if isinstance(bits_raw, (int, float)) and not isinstance(bits_raw, bool) else 0
-    return Profile(
-        path=path,
-        name=str(data.get("name", path.stem)),
-        folder=str(data.get("folder", path.stem)),
-        how=how,
-        series=str(data.get("series", "calibration")),
-        match_model=str(data.get("match_model", "")),
-        match_manufacturer=str(data.get("match_manufacturer", "")),
-        app=str(data.get("app", "")),
-        distance=_float_val(data.get("distance"), 2210.0),
-        paper=str(data.get("paper", "a4")),
-        lux=lux,
-        voice=str(data.get("voice", "")),
-        shutter=_int_list(data.get("shutter")),
-        screen=_int_list(data.get("screen")),
-        settings=_str_list(data.get("settings")),
-        files=_str_list(data.get("files")),
-        bits=bits,
-        steps=_parse_steps(data.get("steps")),
-        tolerances=_parse_tolerances(data.get("tolerances")),
-    )
+def far(here: check.Spot, zoom: float) -> float | None:
+    """The distance in mm, or None if the photo was not taken at this zoom."""
+    if here.distance is not None:
+        return here.distance
+    return None if abs(here.zoom / zoom - 1) > check.ZOOMED else here.width * zoom / DIAGONAL
 
 
-def load_profiles(directory: Path = DEFAULT_PROFILES_DIR) -> list[Profile]:
-    """Loads all valid TOML camera profiles from a directory."""
-    if not directory.is_dir():
-        return []
-    return [load_profile(path) for path in sorted(directory.glob("*.toml"))]
+def within(value: float | None, limit: float, bad: str = "FAIL") -> str:
+    if value is None:
+        return "UNKNOWN"
+    return "OK" if abs(value) <= limit else bad
 
 
-def _run_probe(cmd: list[str]) -> str | None:
+def table(one: Seen, here: check.Spot, target: Target, zoom: float) -> list[Metric]:
+    """All values, judged by the limits of the check that `shoot` makes."""
+    away, reach = far(here, zoom), here.distance or target.distance
+    across, down = check.beside(here, reach) or (None, None)
+    place = check.leeway(here, reach)
+    left, top = one.sides or (None, None)
+    zoomed = "FAIL" if here.distance is None and away is None else "OK"
+    off = None if away is None else away / target.distance - 1
+    lit = ""
+    if here.lux is not None and target.lux is not None:
+        lit = "OK" if 1 / check.OTHER <= here.lux / target.lux <= check.OTHER else "FAIL"
+    found = [
+        Metric("Zoom, if the distance is right", "mm", here.zoom, zoom, zoomed),
+        Metric("Distance", "mm", away, target.distance, within(off, AWAY)),
+        Metric("Place, right of the disc", "mm", here.right, 0, within(here.right, place)),
+        Metric("Place, below the disc", "mm", here.below, 0, within(here.below, place)),
+        Metric("Points right of the disc", "°", across, 0, within(across, check.POINTED)),
+        Metric("Points below the disc", "°", down, 0, within(down, check.POINTED)),
+        Metric("Yaw / sideways", "°", here.sideways, 0, ""),
+        Metric("Pitch / upright", "°", here.upright, 0, ""),
+        Metric("Roll", "°", here.roll, 0, within(here.roll, check.ROLLED)),
+        # Only known if all five sheets are in view.
+        Metric("Light, left against right", "stops", left, 0, "" if left is None else within(left, UNEVEN, "WARN")),
+        Metric("Light, top against bottom", "stops", top, 0, "" if top is None else within(top, UNEVEN, "WARN")),
+        Metric("Lux", "lux", here.lux, target.lux, lit),
+        Metric("White paper", "%", here.paper * 100, None, "FAIL" if here.paper >= CLIPPED else "OK"),
+    ]
+    was = target.earlier
+    if was is None:
+        return found
+    before = {
+        "Zoom, if the distance is right": was.zoom,
+        "Distance": was.distance_est,
+        "Place, right of the disc": was.right,
+        "Place, below the disc": was.below,
+        "Yaw / sideways": was.sideways,
+        "Pitch / upright": was.upright,
+        "Roll": was.roll,
+        "Lux": was.lux,
+    }
+    return [replace(metric, earlier=before.get(metric.label)) for metric in found]
+
+
+def evaluate(both: tuple[Seen, Seen], here: check.Spot, target: Target, zoom: float) -> Evaluation:
+    """Judges one photo. What is not known does not pass."""
+    todo = check.wrong(here, target.distance, zoom, target.lux)
+    known = check.beside(here, target.distance) is not None
+    state = "ADJUST" if todo else "PASS" if known else "UNSURE"
+    return Evaluation(both[0].path.name, state, table(both[0], here, target, zoom), todo or ([] if known else [UNSURE]))
+
+
+def number(value: float | None, unit: str) -> str:
+    if value is None:
+        return "—"
+    return f"{value:.0f}" if unit in ("mm", "lux", "%") else f"{value:+.2f}"
+
+
+def render(found: Evaluation) -> str:
+    """One photo as a Markdown table, and what to do."""
+    lines = [f"## {found.photo}: **{found.state}**", ""]
+    if found.metrics:
+        earlier = any(one.earlier is not None for one in found.metrics)
+        heads = ["", "Now", "Target", *(["Earlier"] if earlier else []), "Status"]
+        lines += [f"| {' | '.join(heads)} |", f"|---|{'---:|' * (len(heads) - 2)}---|"]
+        for one in found.metrics:
+            values = [one.current, one.target, *([one.earlier] if earlier else [])]
+            cells = [f"{one.label} ({one.unit})", *(number(value, one.unit) for value in values), one.status]
+            lines.append(f"| {' | '.join(cells)} |")
+        lines.append("")
+    return "\n".join([*lines, *(f"- **To do:** {line}" for line in found.todo)]).rstrip()
+
+
+@contextmanager
+def workplace() -> Generator[Path]:
+    """A folder for photos that are only a check. It stays if removing one of them failed."""
+    folder = Path(mkdtemp(prefix="realdetail-"))
     try:
-        done = subprocess.run(cmd, capture_output=True, text=True, timeout=5, check=False)
-    except FileNotFoundError, subprocess.TimeoutExpired, OSError:
-        return None
-    return done.stdout if done.returncode == 0 else None
+        yield folder / "calibration"
+    except teardown.Doubt as doubt:
+        raise Problem(f"stopped removing photos, because {doubt}") from None
+    finally:
+        if any(file.suffix.lower() in photos.RAW | photos.FINISHED for file in folder.rglob("*")):
+            print(f"some check photos could not be removed, and may still be on the camera. Their copies: {folder}")
+        else:
+            shutil.rmtree(folder)
 
 
-def detect_connected() -> list[DetectedDevice]:
-    """Detects connected Android phones (adb) and Sony cameras (cdb)."""
-    found: list[DetectedDevice] = []
-    adb_out = _run_probe(["adb", "devices"])
-    if adb_out is not None:
-        for line in adb_out.splitlines()[1:]:
-            parts = line.split()
-            if len(parts) >= 2 and parts[1] == "device":
-                model = (_run_probe(["adb", "-s", parts[0], "shell", "getprop", "ro.product.model"]) or "").strip()
-                maker = (
-                    _run_probe(["adb", "-s", parts[0], "shell", "getprop", "ro.product.manufacturer"]) or ""
-                ).strip()
-                if model or maker:
-                    found.append(DetectedDevice(transport="adb", model=model, manufacturer=maker))
-    cdb_out = _run_probe(["cdb", "status"])
-    if cdb_out is not None and cdb_out.strip():
-        model = cdb_out.strip().splitlines()[0][:80]
-        found.append(DetectedDevice(transport="cdb", model=model, manufacturer="Sony"))
+def chosen(profile: str) -> session.Device:
+    """The camera of a profile, or the connected one. Its check photos never stay on it."""
+    name = profile or profiles.detected(*profiles.connected())
+    return replace(session.device({"profile": name}), keep=False)
+
+
+def live(profile: str, wish: Wish, once: bool, say: Say, show: Callable[[Evaluation], None]) -> list[Evaluation]:
+    """Guides the person until the camera stands right, as `shoot` does. Returns the last check."""
+    device = chosen(profile)
+    if device.how == "hand":
+        raise Problem(f"{device.name} is used by hand: take a photo, and check it with --path")
+    if wish.voice is not None:
+        device.voice = wish.voice
+    zoom = device.steps[0].zoom
+    target = aim_for(wish, device.folder, zoom)
+    last: list[Evaluation] = []
+
+    def judge(both: tuple[Seen, Seen], here: check.Spot) -> None:
+        last[:] = [evaluate(both, here, target, zoom)]
+        show(last[0])
+
+    with workplace() as folder:
+        plan = session.Plan(folder, [device], distance=target.distance, paper=target.paper, lux=target.lux)
+        camera = session.reach(plan, device)
+        session.begin(device, camera)
+        if not once:
+            session.calibrate(plan, device, camera, say)
+        session.examine(plan, device, camera, say, anyway=False, show=judge, once=once)
+    return last
+
+
+def replay(path: Path, wish: Wish, profile: str, show: Callable[[Evaluation], None]) -> list[Evaluation]:
+    """Checks photos that exist, and changes nothing. RAW and finished files of one shot count as one."""
+    if not path.exists():
+        raise Problem(f"there is no {path}")
+    if path.is_file():
+        shots = [[path]]
+    else:
+        folders = [path, *sorted(folder for folder in path.rglob("*") if folder.is_dir())]
+        shots = [files for folder in folders if folder.name != ".measured" for files in session.shots(folder)]
+    if not shots:
+        raise Problem(f"{path} holds no photos")
+    device = session.device({"profile": profile}) if profile else None
+    found = []
+    for files in shots:
+        both = session.seen_in(files)
+        one = Evaluation(files[0].name, "LOST", [], [LOST])
+        if both is not None:
+            zoom = wish.zoom or (device.steps[0].zoom if device else both[0].focal)
+            if not zoom:
+                raise Problem(f"{files[0].name} does not say its zoom: add --zoom")
+            target = aim_for(wish, device.folder if device else "", zoom)
+            here = check.spot(*both, zoom, target.distance, chart.PAPERS[target.paper].size)
+            one = evaluate(both, here, target, zoom)
+        show(one)
+        found.append(one)
     return found
 
 
-def match_profile(device: DetectedDevice, profiles: list[Profile]) -> Profile | None:
-    """Matches a detected device against loaded profiles."""
-    want_how = "sony" if device.transport == "cdb" else "phone"
-    model_l = device.model.lower()
-    maker_l = device.manufacturer.lower()
-    for profile in profiles:
-        if profile.how != want_how:
-            continue
-        p_model = profile.match_model.lower()
-        p_maker = profile.match_manufacturer.lower()
-        model_ok = bool(p_model) and p_model in model_l
-        maker_ok = not p_maker or p_maker in maker_l
-        if model_ok and maker_ok:
-            return profile
-    for profile in profiles:
-        if profile.how == want_how and want_how == "sony":
-            return profile
-    return None
-
-
-def target_from_reference(ref_dir: Path, camera: str, fallback: Target, paper: str) -> Target:
-    """Builds calibration targets from the closest zoom step in a reference session."""
-    query = compare.Query(camera=camera, distance=fallback.distance, paper=paper)
-    side = compare.load_side(ref_dir, query)
-    if not side.steps:
-        return fallback
-    closest = min(side.steps, key=lambda s: abs(s.zoom - fallback.zoom))
-    return Target(
-        distance=closest.distance_est or side.planned_distance or fallback.distance,
-        zoom=closest.zoom,
-        sideways=closest.sideways if closest.sideways is not None else fallback.sideways,
-        upright=closest.upright if closest.upright is not None else fallback.upright,
-        roll=closest.roll if closest.roll is not None else fallback.roll,
-        right=float(closest.right) if closest.right is not None else fallback.right,
-        below=float(closest.below) if closest.below is not None else fallback.below,
-        lux=closest.lux if closest.lux is not None else fallback.lux,
-    )
-
-
-def _check_abs(label: str, current: float | None, target: float, tol: float, unit: str) -> MetricCheck:
-    if current is None:
-        return MetricCheck(label, None, target, None, unit, "WARN")
-    delta = current - target
-    status: Status = "PASS" if abs(delta) <= tol else "FAIL"
-    return MetricCheck(label, current, target, delta, unit, status)
-
-
-def _check_ratio(label: str, current: float | None, target: float | None, max_ratio: float, unit: str) -> MetricCheck:
-    if current is None or target is None or target <= 0 or current <= 0:
-        return MetricCheck(label, current, target, None, unit, "WARN")
-    ratio = current / target
-    status: Status = "PASS" if (1.0 / max_ratio) <= ratio <= max_ratio else "FAIL"
-    return MetricCheck(label, current, target, current - target, unit, status)
-
-
-def evaluate_seen(
-    photo_name: str,
-    seen: Seen,
-    target: Target,
-    size: float,
-    tolerances: Tolerances,
-) -> Evaluation:
-    """Evaluates one Seen photo against target setup values and tolerances."""
-    spot = check.spot(seen, seen, target.zoom, target.distance, size)
-    dist_est = spot.distance if spot.distance is not None else seen.focal * seen.width * size / DIAGONAL
-    dist_current = dist_est if seen.focal > 0 else None
-    lr = seen.sides[0] if seen.sides is not None else None
-    tb = seen.sides[1] if seen.sides is not None else None
-    metrics = [
-        _check_ratio("Distance", dist_current, target.distance, 1.0 + tolerances.distance, "mm"),
-        _check_abs("Yaw / sideways", spot.sideways, target.sideways, tolerances.sideways, "°"),
-        _check_abs("Pitch / upright", spot.upright, target.upright, tolerances.upright, "°"),
-        _check_abs("Roll / tilt", spot.roll, target.roll, tolerances.roll, "°"),
-        _check_abs("Pos left/right", spot.right, target.right, tolerances.position_mm, "mm"),
-        _check_abs("Pos up/bottom", spot.below, target.below, tolerances.position_mm, "mm"),
-        _check_abs("Light L/R", lr, 0.0, 0.25, "stops"),
-        _check_abs("Light T/B", tb, 0.0, 0.25, "stops"),
-        _check_ratio("Lux", spot.lux, target.lux, tolerances.lux_ratio, "lux"),
-        MetricCheck("Paper", spot.paper * 100.0, None, None, "%", "FAIL" if spot.paper >= CLIPPED else "PASS"),
-    ]
-    move_text = check.move(spot, spot.distance or target.distance)
-    issues = check.wrong(spot, target.distance, target.zoom, target.lux)
-    # Light unevenness is reported as a warning without blocking geometry calibration.
-    hard_fail = any(m.status == "FAIL" and m.label not in ("Light L/R", "Light T/B") for m in metrics)
-    adjusted = [
-        MetricCheck(
-            m.label,
-            m.current,
-            m.target,
-            m.delta,
-            m.unit,
-            "WARN" if m.label in ("Light L/R", "Light T/B") and m.status == "FAIL" else m.status,
-        )
-        for m in metrics
-    ]
-    return Evaluation(
-        photo=photo_name,
-        chart_found=True,
-        passed=not hard_fail and not move_text,
-        metrics=adjusted,
-        move=move_text,
-        issues=issues,
-    )
-
-
-def evaluate_photo(
-    path: Path,
-    target: Target,
-    paper: str,
-    tolerances: Tolerances,
-) -> Evaluation:
-    """Loads one photo file and evaluates it for calibration."""
-    seen = stance.look(path)
-    if seen is None:
-        return Evaluation(
-            photo=path.name,
-            chart_found=False,
-            passed=False,
-            metrics=[],
-            move=aim.TEXTS["en"]["lost"],
-            issues=["chart not found"],
-        )
-    size = chart.PAPERS[paper].size
-    return evaluate_seen(path.name, seen, target, size, tolerances)
-
-
-def _fmt_num(val: float | None, unit: str, signed: bool = False) -> str:
-    if val is None:
-        return "—"
-    if unit in ("mm", "lux", "%"):
-        return f"{val:+.0f}" if signed else f"{val:.0f}"
-    return f"{val:+.2f}" if signed else f"{val:.2f}"
-
-
-def render_evaluation(ev: Evaluation, output_format: OutputFormat = "markdown") -> str:
-    """Renders one calibration evaluation as Markdown or JSON."""
-    if output_format == "json":
-        return json.dumps(asdict(ev), indent=2)
-    state = "PASS" if ev.passed else ("LOST" if not ev.chart_found else "ADJUST")
-    lines = [f"## Calibration: {ev.photo} — **{state}**", ""]
-    if ev.metrics:
-        lines.extend(
-            [
-                "| Metric | Current | Target | Delta | Status |",
-                "|---|---:|---:|---:|---|",
-            ]
-        )
-        for m in ev.metrics:
-            signed = m.unit in ("°", "stops") or m.label.startswith("Pos ")
-            cur = _fmt_num(m.current, m.unit, signed=signed)
-            tgt = _fmt_num(m.target, m.unit, signed=signed)
-            dlt = _fmt_num(m.delta, m.unit, signed=True)
-            lines.append(f"| {m.label} | {cur} | {tgt} | {dlt} | {m.status} |")
-        lines.append("")
-    if ev.move:
-        lines.append(f"**Next move:** {ev.move}")
-    if ev.issues:
-        lines.extend(["", "Issues:"])
-        lines.extend(f"- {item}" for item in ev.issues)
-    return "\n".join(lines).rstrip()
-
-
-def run_live(
-    profile: Profile,
-    target: Target,
-    max_tries: int,
-    once: bool,
-    output_format: OutputFormat,
-) -> int:
-    """Runs the live single-photo calibration loop over adb or cdb, always deleting calibration shots."""
-    device = profile.to_device()
-    with TemporaryDirectory(prefix="realdetail-cal-") as tmp:
-        plan = session.Plan(
-            folder=Path(tmp),
-            cameras=[device],
-            photos=1,
-            rounds=1,
-            distance=target.distance,
-            paper=profile.paper,
-            lux=target.lux,
-        )
+def attempt(profile: str, distance: float, paper: str, say: Say) -> bool:
+    """Takes one photo at each step of a profile, and says whether the camera did what the profile says."""
+    device = chosen(profile)
+    if device.how == "hand":
+        raise Problem(f"{device.name} is used by hand: there is nothing to try")
+    good = True
+    with workplace() as folder:
+        plan = session.Plan(folder, [device], distance=distance, paper=paper)
         camera = session.reach(plan, device)
-        cal_step = next(
-            (s for s in device.steps if abs(s.zoom - target.zoom) < 1e-3),
-            session.Step(zoom=target.zoom),
-        )
-        camera.prepare(cal_step)
-        attempts = 1 if once else max_tries
-        for attempt in range(1, attempts + 1):
-            shot_dir = Path(tmp) / f"shot-{attempt}"
-            shot_dir.mkdir(parents=True, exist_ok=True)
-            files = camera.shoot(shot_dir)
+        session.begin(device, camera)
+        there = folder.with_name(folder.name + "-check") / device.folder
+        there.mkdir(parents=True)
+        for step in device.steps:
+            camera.prepare(step)
+            files = camera.shoot(there)
             try:
-                chosen = session.checked(files)
-                ev = (
-                    evaluate_photo(chosen, target, profile.paper, profile.tolerances)
-                    if chosen is not None
-                    else Evaluation("none", False, False, [], aim.TEXTS["en"]["lost"], ["no photo saved"])
-                )
+                why = settings.problem(files, device.files, device.bits)
+                both = session.seen_in(files)
             finally:
-                session.erase(files)
-            print(render_evaluation(ev, output_format))
-            if ev.passed:
-                return 0
-            if not once and attempt < attempts:
-                try:
-                    input("Adjust the camera and press Enter for the next calibration photo (Ctrl-C to stop)... ")
-                except EOFError, KeyboardInterrupt:
-                    return 1
-        return 1
-
-
-def replay_path(
-    path: Path,
-    target: Target,
-    paper: str,
-    tolerances: Tolerances,
-    output_format: OutputFormat,
-) -> int:
-    """Evaluates one photo or every photo in a folder."""
-    files = (
-        [path]
-        if path.is_file()
-        else sorted(p for p in path.rglob("*") if p.is_file() and p.suffix.lower() in compare.IMAGE_SUFFIXES)
-    )
-    if not files:
-        print(f"No photos found in {path}")
-        return 1
-    results = [evaluate_photo(file, target, paper, tolerances) for file in files]
-    if output_format == "json":
-        print(json.dumps([asdict(r) for r in results], indent=2))
-    else:
-        for ev in results:
-            print(render_evaluation(ev, "markdown"))
-            print()
-    return 0 if all(r.passed for r in results) else 1
+                camera.discard(files, say)
+            if both is None:
+                why = why or "the middle sheet was not found, so the zoom is not known"
+            else:
+                zoom = check.spot(*both, step.zoom, distance, chart.PAPERS[paper].size).zoom
+                say(f"{step.zoom:g} mm: the chart shows {zoom:.1f} mm, and the file says {both[0].focal:g} mm")
+                if abs(zoom / step.zoom - 1) > session.ZOOM:
+                    why = why or "wrong zoom, or the camera is not at this distance"
+            if why:
+                say(f"{step.zoom:g} mm: {why}")
+                good = False
+    return good

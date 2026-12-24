@@ -1,10 +1,11 @@
 """The command line of realdetail."""
 
 import argparse
-from dataclasses import replace
+import json
+import sys
 from pathlib import Path
 
-from realdetail import calibrate, cameras, chart, compare, conditions, session, site
+from realdetail import calibrate, cameras, chart, compare, conditions, profiles, session, site
 
 
 def main(arguments: list[str] | None = None) -> int:
@@ -46,6 +47,7 @@ def main(arguments: list[str] | None = None) -> int:
     cmp.add_argument("--only", choices=("all", "setup", "quality"), default="all", help="sections to include")
     cmp.add_argument("--format", dest="output_format", choices=("markdown", "json", "csv"), default="markdown")
     _add_calibrate_parser(commands)
+    _add_profiles_parser(commands)
     options = parser.parse_args(arguments)
     earlier = getattr(options, "light_from", None)
     if earlier is not None and not (earlier.expanduser() / "setup.json").exists():
@@ -57,17 +59,13 @@ def main(arguments: list[str] | None = None) -> int:
         sizes = site.build(options.folder.expanduser(), options.out.expanduser())
         print(f"Wrote {len(sizes)} files, {sum(sizes.values()) / 1e6:.1f} MB, to {options.out}")
     elif options.command == "shoot":
-        try:
-            session.go(session.read(options.plan), options.camera, anyway=options.anyway)
-        except session.Problem as problem:
-            print(f"stopped: {problem}")
-            return 1
+        return _run_shoot(options)
     elif options.command == "setup":
         return setup(options.folder.expanduser(), options.distance, options.paper, options.light_from)[0]
     elif options.command == "compare":
         _run_compare(options, parser)
-    elif options.command == "calibrate":
-        return _run_calibrate(options, parser)
+    elif options.command in ("calibrate", "profiles"):
+        return _run_calibrate(options) if options.command == "calibrate" else _run_profiles(options)
     else:
         path = options.folder.expanduser()
         # The setup comes first: it tells the light, and which photos were taken from the right place.
@@ -77,6 +75,15 @@ def main(arguments: list[str] | None = None) -> int:
             cameras.report(path, options.distance / chart.PAPERS[options.paper].size, found.photos if found else None)
         )
         return code
+    return 0
+
+
+def _run_shoot(options: argparse.Namespace) -> int:
+    try:
+        session.go(session.read(options.plan), options.camera, anyway=options.anyway)
+    except session.Problem as problem:
+        print(f"stopped: {problem}")
+        return 1
     return 0
 
 
@@ -100,105 +107,72 @@ def _run_compare(options: argparse.Namespace, parser: argparse.ArgumentParser) -
 
 
 def _add_calibrate_parser(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
-    cal = commands.add_parser("calibrate", help="live or replay single-photo calibration using camera profiles")
-    cal.add_argument("--profile", type=Path, help="TOML profile file in profiles/")
-    cal.add_argument("--profiles-dir", type=Path, default=calibrate.DEFAULT_PROFILES_DIR)
-    cal.add_argument("--path", type=Path, help="evaluate an existing photo or folder instead of shooting live")
-    cal.add_argument("--ref", type=Path, help="reference session folder to calibrate toward")
-    cal.add_argument("--camera", default="", help="camera filter when reading --ref")
-    cal.add_argument("--distance", type=float, help="override target distance in mm")
-    cal.add_argument("--zoom", type=float, help="override calibration zoom in mm (35mm eq)")
-    cal.add_argument("--paper", choices=chart.PAPERS, help="override chart paper size")
-    cal.add_argument("--tol-distance", type=float, help="override relative distance tolerance (e.g. 0.04)")
-    cal.add_argument("--tol-angle", type=float, help="override sideways/upright tolerance in degrees")
-    cal.add_argument("--tol-roll", type=float, help="override roll tolerance in degrees")
-    cal.add_argument("--tol-lux-ratio", type=float, help="override max lux ratio tolerance")
-    cal.add_argument("--max-tries", type=int, default=20, help="max live calibration shots")
-    cal.add_argument("--once", action="store_true", help="take one calibration photo and exit")
-    cal.add_argument("--detect", action="store_true", help="detect connected cameras and matching profiles")
-    cal.add_argument("--list-profiles", action="store_true", help="list available profiles")
+    cal = commands.add_parser("calibrate", help="put a camera in the right place, or check photos that exist")
+    cal.add_argument("--profile", default="", help="name in profiles/, or a file; otherwise the connected camera's")
+    cal.add_argument("--path", type=Path, help="check a photo or a folder instead of taking photos")
+    cal.add_argument("--ref", type=Path, help="earlier session, whose distance and light are the target")
+    cal.add_argument("--camera", default="", help="camera folder in --ref, if not that of the profile")
+    cal.add_argument("--distance", type=float, help="mm from the lens to the wall (2210, or as in --ref)")
+    cal.add_argument("--lux", type=float, help="light to expect, roughly")
+    cal.add_argument("--zoom", type=float, help="35 mm equivalent of the photos in --path, if they do not say it")
+    cal.add_argument("--paper", choices=chart.PAPERS, default="a4", help="size of the printed sheets")
+    cal.add_argument("--voice", choices=("en", "fr"), help="say aloud what to move, on a Mac")
+    cal.add_argument("--once", action="store_true", help="only check once, without waiting for corrections")
     cal.add_argument("--format", dest="output_format", choices=("markdown", "json"), default="markdown")
 
 
-def _run_calibrate(options: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
-    profiles = calibrate.load_profiles(options.profiles_dir.expanduser())
-    if options.list_profiles:
-        for prof in profiles:
-            print(f"{prof.path.name}: {prof.name} ({prof.how}, zoom={prof.calibration_zoom:g} mm)")
-        return 0
-    if options.detect:
-        devices = calibrate.detect_connected()
-        if not devices:
-            print("No adb or cdb cameras detected.")
-            return 1
-        for dev in devices:
-            matched = calibrate.match_profile(dev, profiles)
-            label = matched.path.as_posix() if matched is not None else "NO MATCH (create profiles/<camera-id>.toml)"
-            print(f"{dev.transport}: {dev.manufacturer} {dev.model} -> {label}")
-        return 0
-    prof = _pick_profile(options, profiles, parser)
-    tols = _override_tolerances(prof.tolerances, options)
-    paper = options.paper or prof.paper
-    target = calibrate.Target(
-        distance=options.distance if options.distance is not None else prof.distance,
-        zoom=options.zoom if options.zoom is not None else prof.calibration_zoom,
-        lux=prof.lux,
-    )
-    if options.ref is not None:
-        target = calibrate.target_from_reference(options.ref.expanduser(), options.camera, target, paper)
-    if options.path is not None:
-        return calibrate.replay_path(options.path.expanduser(), target, paper, tols, options.output_format)
+def _run_calibrate(options: argparse.Namespace) -> int:
+    as_json = options.output_format == "json"
+
+    def show(found: calibrate.Evaluation) -> None:
+        if not as_json:
+            print(calibrate.render(found) + "\n", flush=True)
+
+    def say(text: str) -> None:
+        print(text, file=sys.stderr if as_json else sys.stdout, flush=True)
+
     try:
-        return calibrate.run_live(
-            replace(prof, paper=paper, tolerances=tols),
-            target,
-            max_tries=options.max_tries,
-            once=options.once,
-            output_format=options.output_format,
+        wish = calibrate.Wish(
+            options.distance, options.lux, options.paper, options.ref, options.camera, options.zoom, options.voice
         )
+        if options.path is not None:
+            found = calibrate.replay(options.path.expanduser(), wish, options.profile, show)
+        else:
+            found = calibrate.live(options.profile, wish, options.once, say, show)
+    except session.Problem as problem:
+        say(f"stopped: {problem}")
+        return 1
+    if as_json:
+        print(json.dumps([one.as_json() for one in found], indent=4))
+    return 0 if found and all(one.passed for one in found) else 1
+
+
+def _add_profiles_parser(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
+    known = commands.add_parser("profiles", help="list camera profiles and connected cameras, or try a profile out")
+    known.add_argument("--try", dest="attempt", metavar="PROFILE", help="take one photo of the chart at each step")
+    known.add_argument("--distance", type=float, default=2210, help="mm from the lens to the wall")
+    known.add_argument("--paper", choices=chart.PAPERS, default="a4", help="size of the printed sheets")
+
+
+def _run_profiles(options: argparse.Namespace) -> int:
+    try:
+        if options.attempt:
+            return 0 if calibrate.attempt(options.attempt, options.distance, options.paper, print) else 1
+        for name in profiles.names():
+            one = session.device({"profile": name})
+            print(f"{name}: {one.name}, {len(one.steps)} steps, {one.steps[-1].zoom:g} to {one.steps[0].zoom:g} mm")
+        found, why = profiles.connected()
+        for camera in found:
+            fitting = ", ".join(profiles.matching(camera)) or "no profile yet: let the camera-profile skill make one"
+            print(f"connected: {camera.maker} {camera.model}: {fitting}")
+        for reason in why:
+            print(f"not looked for: {reason}")
+        if not found:
+            print("no camera is connected")
     except session.Problem as problem:
         print(f"stopped: {problem}")
         return 1
-
-
-def _pick_profile(
-    options: argparse.Namespace,
-    profiles: list[calibrate.Profile],
-    parser: argparse.ArgumentParser,
-) -> calibrate.Profile:
-    if options.profile is not None:
-        return calibrate.load_profile(options.profile.expanduser())
-    if options.path is not None:
-        return calibrate.Profile(
-            path=options.path,
-            name=options.path.stem,
-            folder=options.path.stem,
-            how="hand",
-            distance=options.distance or 2210.0,
-            paper=options.paper or "a4",
-            steps=[session.Step(zoom=options.zoom or 50.0)],
-        )
-    devices = calibrate.detect_connected()
-    if not devices:
-        parser.error("no camera detected; connect via adb/cdb or pass --profile or --path")
-    matched = calibrate.match_profile(devices[0], profiles)
-    if matched is None:
-        parser.error(
-            f"no profile matched {devices[0].transport} device '{devices[0].manufacturer} {devices[0].model}'; "
-            "create profiles/<camera-id>.toml or pass --profile"
-        )
-    return matched
-
-
-def _override_tolerances(base: calibrate.Tolerances, options: argparse.Namespace) -> calibrate.Tolerances:
-    return calibrate.Tolerances(
-        distance=options.tol_distance if options.tol_distance is not None else base.distance,
-        sideways=options.tol_angle if options.tol_angle is not None else base.sideways,
-        upright=options.tol_angle if options.tol_angle is not None else base.upright,
-        roll=options.tol_roll if options.tol_roll is not None else base.roll,
-        lux_ratio=options.tol_lux_ratio if options.tol_lux_ratio is not None else base.lux_ratio,
-        position_mm=base.position_mm,
-    )
+    return 0
 
 
 def setup(folder: Path, distance: float, paper: str, earlier: Path | None) -> tuple[int, conditions.Setup | None]:

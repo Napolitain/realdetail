@@ -1,43 +1,30 @@
 ---
 name: calibrate
-description: Run the live single-photo calibration loop (via adb for Android phones or cdb for Sony cameras) or evaluate calibration photos against targets or a reference session using reusable TOML profiles in `profiles/`. Use when calibrating a camera setup (distance, yaw, pitch, roll, left/right and up/bottom position, light balance, lux) or discovering and saving a new camera profile.
+description: Puts a connected camera in the right place for a chart test (distance, position, angle, roll, light) with `realdetail calibrate`, an Android phone through adb or a Sony through cdb, or checks calibration photos that exist, alone or against an earlier session. Use when the user wants to calibrate or check a camera's setup before shooting.
 ---
 
 # calibrate
 
-Uses `uv run realdetail calibrate` with reusable `plan.toml`-style camera profiles in `profiles/`.
+The script does everything. It uses the same loop and limits as `realdetail shoot`, which also
+calibrates by itself: before a test plan, this is not needed.
 
-## Workflow
-
-1. **Detect the connected camera and match a profile:**
-
-   ```sh
-   uv run realdetail calibrate --detect
-   uv run realdetail calibrate --list-profiles
-   ```
-
-2. **If no profile matches:** discover the camera and create `profiles/<camera-id>.toml` (see `profiles/README.md`).
-   - Keep **device serial numbers and private paths out of git**; match by `match_model` / `match_manufacturer` (Android) or `how = "sony"` (Sony).
-   - For Android phones via `adb`, inspect only the camera app (`adb shell getprop ro.product.model`, `ro.product.manufacturer`, foreground package, zoom step / shutter coordinates if needed) and follow the repo's phone safety rules.
-   - For Sony cameras via `cdb`, use `/cdb` safety rules.
-   - Set `steps = [{ zoom = <longest_zoom_mm> }]` and default `[tolerances]`.
-
-3. **Run the calibration loop:**
+1. `uv run realdetail profiles` says whether the connected camera has a profile. If not, make one first
+   with the `camera-profile` skill.
+2. Run it:
 
    ```sh
-   # Live loop using auto-detected profile (always deletes calibration shots via teardown/erase)
-   uv run realdetail calibrate [--ref <REFERENCE_SESSION> --camera <NAME>] [--once]
-
-   # Live loop with an explicit profile
-   uv run realdetail calibrate --profile profiles/<camera-id>.toml [--ref <SESSION>]
-
-   # Dry-run on an existing photo or folder of shots
-   uv run realdetail calibrate --path <PHOTO_OR_DIR> [--ref <SESSION> --camera <NAME>]
+   uv run realdetail calibrate                              # the connected camera
+   uv run realdetail calibrate --ref SESSION                # distance and light of an earlier session
+   uv run realdetail calibrate --voice fr                   # says aloud what to move
+   uv run realdetail calibrate --once                       # one check, without waiting
+   uv run realdetail calibrate --path PHOTO_OR_FOLDER       # photos that exist; changes nothing
    ```
 
-4. **Report the table, exact `Next move`, and `PASS`/`ADJUST`/`LOST` status.** Repeat until `PASS` (exit code `0`).
+   A phone with `screen` in its profile is guided without the keyboard. Otherwise the script waits for
+   Enter after each correction, so the person has to run it in their own terminal. If you run it, use
+   `--once`, tell them what to move, and run it again.
+3. Show the table and what is to do. Only PASS (exit code 0) is right. ADJUST names a correction, UNSURE
+   means that angle or place are not known, and LOST that the middle sheet was not found.
 
-## Safety & privacy
-
-- Calibration photos on a phone are **always deleted** after evaluation using the repository's existing `session.erase` / `teardown.py` safety checks. With any doubt, the photo stays.
-- Never commit device serials, photos, or reports.
+Its photos are removed from the camera and from here. If one stays, the script says why: do not delete
+it yourself.

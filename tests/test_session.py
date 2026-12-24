@@ -368,7 +368,7 @@ def test_mistakes_in_a_plan_are_explained(tmp_path: Path, old: str, new: str, wh
 
 def test_example_plan_is_valid_and_problems_are_shown(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     example = Path(__file__).parents[1] / "examples" / "plan.toml"
-    assert len(session.read(example).cameras) == 3
+    assert len(session.read(example).cameras) == 4
     file = tmp_path / "plan.toml"
     file.write_text(example.read_text().replace("~/Pictures", tmp_path.as_posix()))
     assert main.main(["shoot", str(file), "--camera", "another"]) == 1

@@ -7,25 +7,26 @@ FOLDER/camera/series/round-N/step/, so a step that has all its photos is not tak
 import json
 import re
 import shlex
-import subprocess
 import time
 import tomllib
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import ProcessPoolExecutor
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Protocol, cast
 
 import numpy as np
 
-from realdetail import aim, burst, chart, check, faults, photos, settings, sharpness, stance, teardown
+from realdetail import aim, burst, chart, check, faults, photos, profiles, settings, sharpness, stance, teardown
 from realdetail.cameras import DIAGONAL
+from realdetail.outside import Person, Problem, confirm, run
 from realdetail.raw import load
 from realdetail.shapes import Look, Unmeasured
 from realdetail.stance import Seen
 
 FOCUS = 1.5  # seconds for the camera to focus after a tap
+OPENED = 3  # seconds for the camera app to start
 TRIES = 3  # for one photo, before asking the person
 ZOOM = 0.05  # how far the zoom of a photo may be from the plan
 SOFTER = 0.75  # least edge sharpness, compared with the best photo of the step
@@ -35,10 +36,7 @@ AROUND = 220  # mm around the disc of the middle sheet
 MOVED = 0.25  # change of brightness that counts as something new in the view
 TOLERANCE = {"light": 0.05, "distance": 0.01, "tilt": 1.0, "real": 0.03}
 PHONE_PHOTOS = "/sdcard/DCIM"
-
-
-class Problem(Exception):
-    """Something the person has to solve."""
+KINDS = {str: "text", float: "a number", int: "a whole number", bool: "true or false", list: "a list"}
 
 
 @dataclass
@@ -46,7 +44,8 @@ class Step:
     """One zoom step of a camera."""
 
     zoom: float
-    taps: list[list[int]] = field(default_factory=list)
+    taps: list[list[int]] = field(default_factory=list)  # [x, y], or a swipe: [x, y, to x, to y, milliseconds]
+    ask: str = ""  # what the person has to do first, if the camera cannot do it by itself
 
 
 @dataclass
@@ -67,6 +66,12 @@ class Device:
     screen: list[int] = field(default_factory=list)  # live picture in a turned screenshot: left, top, right, bottom
     voice: str = ""  # en or fr: also speaks while the setup is calibrated
     keep: bool = False  # leave the photos on the phone, or save them on the card too
+    match_model: str = ""  # part of the name of the model: only such a camera is used
+    match_manufacturer: str = ""
+    start: str = ""  # package/activity that opens the camera app
+    setup: list[list[int]] = field(default_factory=list)  # taps for the right mode. Repeating them must be harmless
+    ask: list[str] = field(default_factory=list)  # what the person has to do before anything else
+    saves: str = burst.FOLDER  # where the phone puts its photos
 
 
 @dataclass
@@ -82,44 +87,94 @@ class Plan:
     lux: float | None = None  # if given, a check stops when the light is very different
 
 
+def filled[T: (Device, Step)](found: T, values: Mapping[str, object]) -> T:
+    """Sets what a file says, or raises a Problem if a name or a kind of value is wrong."""
+    known = {one.name for one in fields(found)}
+    for name, value in values.items():
+        if name not in known:
+            raise Problem(f"`{name}` is not known for a camera or step")
+        kind = type(getattr(found, name))
+        if not isinstance(value, (int, float) if kind is float else kind):
+            raise Problem(f"`{name}` must be {KINDS[kind]}")
+        setattr(found, name, value)
+    return found
+
+
+def tables(value: object) -> list[dict[str, object]]:
+    """The steps in a file."""
+    rows = value if isinstance(value, list) else []
+    return [{str(key): one for key, one in row.items()} for row in rows if isinstance(row, dict)]
+
+
+def picked(steps: list[Step], zooms: object) -> list[Step]:
+    """Only the steps that a plan wants, or all if it does not say."""
+    if zooms is None:
+        return steps
+    known: dict[object, Step] = {step.zoom: step for step in steps}
+    wanted: list[object] = list(zooms) if isinstance(zooms, list) else [zooms]
+    if lacking := [zoom for zoom in wanted if zoom not in known]:
+        raise Problem(f"`zooms` names steps that the profile does not have: {lacking}")
+    return [known[zoom] for zoom in wanted]
+
+
+def device(values: Mapping[str, object], folder: Path = profiles.FOLDER) -> Device:
+    """One camera of a plan. If it names a profile, its own values replace those of the profile."""
+    values = dict(values)
+    if name := values.pop("profile", ""):
+        values = profiles.load(str(name), folder) | values
+    if lacking := {"name", "folder", "how", "steps"} - values.keys():
+        raise Problem(f"a camera has no {' and no '.join(f'`{one}`' for one in sorted(lacking))}")
+    steps = [filled(Step(0.0), one) for one in tables(values.pop("steps"))]
+    if not all(step.zoom > 0 for step in steps):
+        raise Problem("every step needs its `zoom` in mm")
+    steps = picked(steps, values.pop("zooms", None))
+    # From the longest zoom to the widest: there it shows most if the camera points a little wrong.
+    steps.sort(key=lambda step: -step.zoom)
+    found = filled(Device("", "", "", steps), values)
+    if why := mistake(found) or mistouch(found):
+        raise Problem(f"{found.name}: {why}")
+    return found
+
+
+def mistake(device: Device) -> str:
+    """What is wrong with a camera of a plan, or nothing."""
+    if not device.steps:
+        return "every camera needs at least one step"
+    if device.how not in ("phone", "sony", "hand"):
+        return "`how` must be phone, sony or hand"
+    if device.how == "phone" and not device.app:
+        return "`app` must name the camera app, so that nothing else is tapped"
+    if not set(device.files) <= settings.KINDS.keys():
+        return f"`files` can hold {', '.join(settings.KINDS)}"
+    if Path(device.folder).name != device.folder or Path(device.series).name != device.series:
+        return "`folder` and `series` must be plain names"
+    return ""
+
+
+def mistouch(device: Device) -> str:
+    """What is wrong with how a phone is operated, or nothing."""
+    touches = [*device.setup, *(tap for step in device.steps for tap in step.taps)]
+    if any(len(touch) not in (2, 5) for touch in touches):
+        return "a tap is [x, y], and a swipe [x, y, to x, to y, milliseconds]"
+    if device.start and device.start.partition("/")[0] != device.app.partition("/")[0]:
+        return "`start` must open the same app as `app`"
+    if not f"{device.saves}/".startswith(teardown.ROOT) or ".." in Path(device.saves).parts:
+        return f"`saves` must be a folder in {teardown.ROOT}"
+    return ""
+
+
 def read(path: Path) -> Plan:
     """The plan in a file, or a Problem that says what is wrong with it."""
     data = tomllib.loads(path.read_text())
     try:
-        devices = [Device(**one | {"steps": [Step(**step) for step in one["steps"]]}) for one in data.pop("camera")]
+        devices = [device(one) for one in data.pop("camera")]
         folder = Path(data.pop("folder")).expanduser()
         plan = Plan(folder=folder, cameras=devices, **data)
     except (KeyError, TypeError) as wrong:
         raise Problem(f"{path.name} is not a complete plan: {wrong}") from None
-    if not all(device.steps for device in devices):
-        raise Problem("every camera needs at least one step")
-    for device in devices:
-        # From the longest zoom to the widest: there it shows most if the camera points a little wrong.
-        device.steps.sort(key=lambda step: -step.zoom)
-        if device.how not in ("phone", "sony", "hand"):
-            raise Problem(f"{device.name}: `how` must be phone, sony or hand")
-        if device.how == "phone" and not device.app:
-            raise Problem(f"{device.name}: `app` must name the camera app, so that nothing else is tapped")
-        if not set(device.files) <= settings.KINDS.keys():
-            raise Problem(f"{device.name}: `files` can hold {', '.join(settings.KINDS)}")
-        if Path(device.folder).name != device.folder or Path(device.series).name != device.series:
-            raise Problem(f"{device.name}: `folder` and `series` must be plain names")
     if plan.photos < 1 or plan.rounds < 1 or plan.paper not in chart.PAPERS:
         raise Problem("`photos` and `rounds` must be at least 1, and `paper` one that realdetail prints")
     return plan
-
-
-def run(*words: str, seconds: float = 120) -> str:
-    """The answer of another program."""
-    try:
-        done = subprocess.run(words, capture_output=True, text=True, timeout=seconds, check=False)
-    except FileNotFoundError:
-        raise Problem(f"{words[0]} is not installed") from None
-    except subprocess.TimeoutExpired:
-        raise Problem(f"{words[0]} does not answer: check the cable, and unlock the device") from None
-    if done.returncode:
-        raise Problem(f"{words[0]}: {(done.stderr or done.stdout).strip()}")
-    return done.stdout
 
 
 def erase(files: list[Path]) -> None:
@@ -145,19 +200,28 @@ class Phone:
     program took are ever removed, by the rules of teardown.py."""
 
     def __init__(self, device: Device, test: Path, adb: Callable[..., str] = run, distance: float = 2210) -> None:
-        self.device, self.adb, self.distance = device, adb, distance
+        self.device, self.adb, self.distance, self.person = device, adb, distance, Person()
         self.zoom = 0.0  # of the step that is being taken
         self.tall = 0  # pixels of the longer side of the screen
         self.disc = (0.0, 0.0)  # mm of the disc from the middle of a photo, found by the calibration
         self.folders = [test, *(test.with_name(test.name + end) for end in ("-not-used", "-reference", "-check"))]
         self.ledger = test / device.folder / "copied-from-phone.jsonl"
 
-    def tap(self, x: int, y: int) -> None:
-        """Taps the camera app, and nothing if another app or the lock screen is in front."""
+    def tap(self, *touch: int) -> None:
+        """Taps or swipes in the camera app, and nothing if another app or the lock screen is in front."""
         front = self.adb("adb", "shell", "dumpsys", "window")
         if not any("mCurrentFocus" in line and self.device.app in line for line in front.splitlines()):
             raise Problem(f"open the camera app on {self.device.name}, and keep the screen on")
-        self.adb("adb", "shell", "input", "tap", str(x), str(y))
+        self.adb("adb", "shell", "input", *burst.gesture(touch).split())
+
+    def open(self) -> None:
+        """Opens the camera app in the right mode, if the plan says how."""
+        if self.device.start:
+            self.adb("adb", "shell", "am", "start", "-n", self.device.start)
+            time.sleep(OPENED)
+        for touch in self.device.setup:
+            self.tap(*touch)
+            time.sleep(1)
 
     def listed(self) -> dict[str, tuple[int, int]]:
         """Size and time of all photos, by path. Hidden folders only hold unfinished ones on some phones."""
@@ -202,9 +266,8 @@ class Phone:
             burst.Series(str(at), step.taps, self.spot(step.zoom), count) for at, (_, step, count) in enumerate(wanted)
         ]
         before, zone = self.listed(), self.clock()[1]
-        answer = self.adb(
-            "adb", "shell", burst.script(self.device.app, self.device.shutter, series, careful), seconds=900
-        )
+        script = burst.script(self.device.app, self.device.shutter, series, careful, self.device.saves)
+        answer = self.adb("adb", "shell", script, seconds=900)
         taken_now, why = burst.shots(answer)
         new = self.finished(before)
         groups: list[tuple[Path, dict[str, tuple[int, int]], burst.Shot]] = []
@@ -309,9 +372,10 @@ class Phone:
         self.adb("adb", "shell", f"rm {shlex.quote(path)}")
 
     def prepare(self, step: Step) -> None:
+        self.person.get_ready(step, step.ask)
         self.zoom = step.zoom
-        for x, y in step.taps:
-            self.tap(x, y)
+        for touch in step.taps:
+            self.tap(*touch)
             time.sleep(1)
 
     def shoot(self, folder: Path) -> list[Path]:
@@ -382,10 +446,11 @@ class Sony:
     """A camera reached only through cdb, which puts all settings back after each photo."""
 
     def __init__(self, device: Device, cdb: Callable[..., str] = run) -> None:
-        self.device, self.cdb = device, cdb
+        self.device, self.cdb, self.person = device, cdb, Person()
 
     def prepare(self, step: Step) -> None:
         """The zoom ring needs a hand."""
+        self.person.get_ready(step, step.ask)
 
     def shoot(self, folder: Path) -> list[Path]:
         before = set(folder.iterdir())
@@ -425,9 +490,21 @@ class Hand:
 
 
 def reach(plan: Plan, device: Device) -> Shooter:
-    if device.how == "phone":
-        return Phone(device, plan.folder, distance=plan.distance / chart.PAPERS[plan.paper].size)
-    return Sony(device) if device.how == "sony" else Hand(device)
+    """The camera of a plan. If the plan names its model, no other one is used."""
+    if device.how == "hand":
+        return Hand(device)
+    ask = profiles.reached(device.how, device.match_model, device.match_manufacturer) if device.match_model else run
+    if device.how == "sony":
+        return Sony(device, ask)
+    return Phone(device, plan.folder, ask, plan.distance / chart.PAPERS[plan.paper].size)
+
+
+def begin(device: Device, camera: Shooter) -> None:
+    """Opens the camera app, and has the person do what the camera cannot do by itself."""
+    if isinstance(camera, Phone):
+        camera.open()
+    for text in device.ask:
+        Person().must(f"{device.name}: {text}")
 
 
 def look(path: Path) -> Look:
@@ -554,6 +631,16 @@ def photograph(
             raise Problem(f"{device.name} at {step.zoom:g} mm failed {TRIES} times: {why}")
 
 
+def batches(wanted: Sequence[tuple[Path, Step, int]]) -> list[list[tuple[Path, Step, int]]]:
+    """What can be taken without the person: a new batch starts at each step that needs a hand."""
+    found: list[list[tuple[Path, Step, int]]] = []
+    for one in wanted:
+        if not found or one[1].ask:
+            found.append([])
+        found[-1].append(one)
+    return found
+
+
 def photograph_all(plan: Plan, device: Device, camera: Phone, say: Callable[[str], None]) -> None:
     """Takes all missing photos in one go, and checks them quickly afterwards. Only bad ones are taken again."""
     distance = plan.distance / chart.PAPERS[plan.paper].size
@@ -567,7 +654,14 @@ def photograph_all(plan: Plan, device: Device, camera: Phone, say: Callable[[str
             return
         say(f"{device.name}: taking {sum(lack for _, _, lack in wanted)} photos in one go")
         began = time.monotonic()
-        done, why = camera.shoot_all(wanted, careful)
+        done, why = [], ""
+        for batch in batches(wanted):
+            camera.person.get_ready(batch[0][1], batch[0][1].ask)
+            some, why = camera.shoot_all(batch, careful)
+            camera.person.at = batch[-1][1]
+            done += some
+            if why:
+                break
         say(f"{device.name}: {len(done)} photos taken and copied in {time.monotonic() - began:.0f} s")
         bad, hurried = review(plan, device, [(folder, step) for folder, step, _ in wanted], distance, say)
         say(f"{device.name}: checked, {bad} to take again")
@@ -658,13 +752,16 @@ def calibrate(plan: Plan, device: Device, camera: Shooter, say: Callable[[str], 
     if not isinstance(camera, Phone) or not device.screen:
         return
     language, tell = device.voice or "en", aim.speaker(device.voice, say)
+    longest = device.steps[0].zoom
     wide = min((step.zoom for step in device.steps), key=lambda zoom: abs(zoom - 28))
+    if any(step.ask for step in device.steps if step.zoom in (wide, longest)):
+        wide = longest  # Nobody should have to zoom by hand for each photo.
     tell(aim.TEXTS[language]["start"])
 
     def photo(zoom: float) -> aim.Analysis | None:
         return analyse(plan, device, camera, zoom, say)
 
-    if aim.line_up(photo, camera.wait, tell, (wide, device.steps[0].zoom), camera.distance, language) is None:
+    if aim.line_up(photo, camera.wait, tell, (wide, longest), camera.distance, language) is None:
         raise Problem(f"{device.name}: the calibration took too long. Start again")
     tell(aim.TEXTS[language]["done"])
 
@@ -690,14 +787,17 @@ def seen_in(files: list[Path]) -> tuple[Seen, Seen] | None:
     return (known[0], known[-1]) if known else None
 
 
-def examine(plan: Plan, device: Device, camera: Shooter, say: Callable[[str], None], anyway: bool) -> None:
-    """Checks distance, angle and light with one photo at the longest zoom, and says what it found.
-
-    Stops if something should be put right first, unless `anyway`.
-    """
+def examined(
+    plan: Plan,
+    device: Device,
+    camera: Shooter,
+    say: Callable[[str], None],
+    show: Callable[[tuple[Seen, Seen], check.Spot], None],
+) -> tuple[check.Spot | None, str, bool]:
+    """Where the camera stands, what to put right, and whether the person may choose to go on anyway."""
     files = try_out(plan, device, camera, say)
     if not files:
-        return
+        return None, "", True
     try:
         why = settings.problem(files, device.files, device.bits)
         both = seen_in(files)
@@ -705,19 +805,50 @@ def examine(plan: Plan, device: Device, camera: Shooter, say: Callable[[str], No
         camera.discard(files, say)
     zoom = device.steps[0].zoom
     if why:
-        raise Problem(f"{device.name} is not set up for the plan: {why}")
+        return None, f"it is not set up for the plan: {why}", False
     if both is None:
-        raise Problem(f"{device.name}: the middle sheet was not found at {zoom:g} mm: point the camera at it")
+        return None, f"the middle sheet was not found at {zoom:g} mm: point the camera at it", False
     here = check.spot(*both, zoom, plan.distance, chart.PAPERS[plan.paper].size)
-    lines = check.announced(here, plan.distance, zoom)
+    show(both, here)
+    return here, "; ".join(check.wrong(here, plan.distance, zoom, plan.lux)), True
+
+
+def examine(
+    plan: Plan,
+    device: Device,
+    camera: Shooter,
+    say: Callable[[str], None],
+    anyway: bool,
+    show: Callable[[tuple[Seen, Seen], check.Spot], None] | None = None,
+    once: bool = False,
+) -> check.Spot | None:
+    """Checks distance, angle and light with one photo at the longest zoom, and says what it found.
+
+    If something should be put right, it waits for the person and checks again, until all is right. It
+    stops instead if nobody is at the keyboard, or if `once`, and goes on if `anyway`.
+    """
+
+    def announce(_: tuple[Seen, Seen], here: check.Spot) -> None:
+        for line in check.announced(here, plan.distance, device.steps[0].zoom):
+            say(f"{device.name}: {line}")
+
+    while True:
+        here, found, optional = examined(plan, device, camera, say, show or announce)
+        if not found:
+            return here
+        if optional and anyway:
+            say(f"{device.name}: going on, although {found}")
+            return here
+        # Photos taken by hand are already here, and would only be read again.
+        if once or device.how == "hand" or not confirm(f"{device.name}: {found}."):
+            raise Problem(f"{device.name}: {found}. Start again after that{', or use --anyway' if optional else ''}")
+
+
+def remember(plan: Plan, device: Device, here: check.Spot, say: Callable[[str], None]) -> None:
+    """Compares the place of a camera with its first check, which becomes the one to compare with."""
     first = plan.folder.with_name(plan.folder.name + "-reference") / "checks.json"
-    changes = check.remembered(first, f"{device.folder} {device.series} {zoom:g}", here)
-    for line in lines + [f"compared with its first check: {change}" for change in changes]:
-        say(f"{device.name}: {line}")
-    if found := check.wrong(here, plan.distance, zoom, plan.lux):
-        if not anyway:
-            raise Problem(f"{device.name}: {'; '.join(found)}. Start again after that, or use --anyway")
-        say(f"{device.name}: going on, although {'; '.join(found)}")
+    for change in check.remembered(first, f"{device.folder} {device.series} {device.steps[0].zoom:g}", here):
+        say(f"{device.name}: compared with its first check: {change}")
 
 
 def reference(plan: Plan, device: Device, camera: Shooter, name: str) -> list[str]:
@@ -757,9 +888,13 @@ def serve(plan: Plan, device: Device, camera: Shooter, say: Callable[[str], None
     """Checks the setup, takes everything that is missing with one camera, and tidies up."""
     if better := settings.advice(device.files, device.bits):
         say(f"{device.name}: {better}")
-    if missing(plan, device):
+    lacking = missing(plan, device)
+    if lacking or device.reference:
+        begin(device, camera)
+    if lacking:
         calibrate(plan, device, camera, say)
-        examine(plan, device, camera, say, anyway)
+        if here := examine(plan, device, camera, say, anyway):
+            remember(plan, device, here, say)
     if device.reference:
         say(f"{device.name}: checking light, distance and sharpness")
         if different := reference(plan, device, camera, time.strftime("%Y-%m-%d-%H%M%S")):

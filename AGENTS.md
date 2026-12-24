@@ -17,6 +17,7 @@ These rules override every feature request in this repository:
   deleted there are those that `realdetail shoot` took, by the checks of
   `src/realdetail/teardown.py`. Do not weaken these checks, and with any doubt keep the photo.
   Anything else is deleted only if the user asks for it.
+- `profiles/` is public: no serial numbers, names, places, private paths or screenshots in it.
 
 ## Working Policy
 

@@ -1,11 +1,8 @@
+# Sony A7R V through cdb, which puts the settings back after each photo.
 name = "Sony A7R V"
-folder = "sony-a7r5"
 series = "f2.8"
 how = "sony"
 match_model = "ILCE-7RM5"
-match_manufacturer = "Sony"
-distance = 2210
-paper = "a4"
 settings = [
     "mode=manual",
     "shutter-speed=1/100",
@@ -18,12 +15,7 @@ settings = [
 ]
 files = ["raw", "heif"]
 bits = 10
-steps = [{ zoom = 70 }]
+steps = [{ zoom = 70, ask = "Turn the zoom ring to 70 mm." }]
 
-[tolerances]
-distance = 0.04
-sideways = 1.0
-upright = 1.0
-roll = 2.0
-lux_ratio = 4.0
-position_mm = 50.0
+[notes]
+missing = "The name that the camera gives over USB was not compared with `match_model` yet."

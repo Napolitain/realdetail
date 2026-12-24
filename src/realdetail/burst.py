@@ -39,6 +39,11 @@ class Shot(NamedTuple):
     after: int
 
 
+def gesture(touch: Sequence[int]) -> str:
+    """What `input` of a phone does for a tap at x and y, or for a swipe to another place in some milliseconds."""
+    return f"{'tap' if len(touch) == 2 else 'swipe'} {' '.join(map(str, touch))}"
+
+
 def longest(series: Sequence[Series]) -> float:
     """The seconds to wait at most for a photo to be saved, so that all of them fit into LIMIT."""
     zooming = sum(len(one.taps) * ZOOM + SETTLE + FOCUS for one in series)
@@ -46,14 +51,16 @@ def longest(series: Sequence[Series]) -> float:
     return round(min(max(each, PAUSE), SAVED), 1)
 
 
-def script(app: str, shutter: Sequence[int], series: Sequence[Series], careful: bool = False) -> str:
+def script(
+    app: str, shutter: Sequence[int], series: Sequence[Series], careful: bool = False, folder: str = FOLDER
+) -> str:
     """What the phone runs, with a pause after each photo. It touches the screen only while the camera
     app is in front. If `careful`, it also waits until the files of a photo were replaced or added to,
     and then stay the same for half a second."""
     here = f"dumpsys window | grep mCurrentFocus | grep -qF {shlex.quote(app)}"
     press = f"input tap {shutter[0]} {shutter[1]}" if shutter else "input keyevent 25"
     lines = [
-        f"cd {FOLDER} || exit 1",
+        f"cd {shlex.quote(folder)} || exit 1",
         "newest() { ls -t | head -1; }",
         f"front() {{ {here} || {{ echo closed; exit 0; }}; }}",
         'files() { ls -ln "${1%.*}".*; }',
@@ -78,7 +85,7 @@ def script(app: str, shutter: Sequence[int], series: Sequence[Series], careful: 
     ]
     for one in series:
         lines.append("front")
-        lines += [f"input tap {x} {y}; sleep {ZOOM}" for x, y in one.taps]
+        lines += [f"input {gesture(touch)}; sleep {ZOOM}" for touch in one.taps]
         lines.append(f"sleep {SETTLE}; front; input tap {one.disc[0]} {one.disc[1]}; sleep {FOCUS}")
         lines += [f"shot {shlex.quote(one.name)}"] * one.count
     return "\n".join(lines)

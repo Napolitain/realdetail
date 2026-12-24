@@ -1,166 +1,213 @@
-"""Tests for realdetail.calibrate."""
-
 import json
-import subprocess
 from pathlib import Path
+from typing import override
 
 import pytest
 
-from realdetail import calibrate
-from realdetail.main import main
-from realdetail.shapes import Shot
-from realdetail.sheet import Stand
+from realdetail import calibrate, check, main, outside, profiles, session
+from realdetail.shapes import Floats
 from realdetail.stance import Seen
+from tests.made_up import Camera
+from tests.test_session import Android, save
+
+FAR = 2210.0
+PROFILE = """
+name = "Made up"
+how = "phone"
+app = "camera.app"
+shutter = [9, 9]
+steps = [{ zoom = 50 }, { zoom = 35 }]
+"""
 
 
-def _make_seen(
-    path: Path,
-    focal: float = 85.0,
-    width: float = 1125.0,
-    roll: float = 0.1,
-    light: float = 0.5,
-    sides: tuple[float, float] | None = (-0.1, 0.05),
-    turn: tuple[float, float] = (0.002, 0.002),
-    aim_pt: tuple[float, float] = (4.0, 4.0),
-) -> Seen:
-    return Seen(
-        path=path,
-        kind="finished",
-        megapixels=12.0,
-        bits=8,
-        focal=focal,
-        shot=Shot(seconds=0.01, aperture=2.0, iso=100),
-        time="2026:12:24 12:00:00",
-        width=width,
-        roll=roll,
-        light=light,
-        sides=sides,
-        stand=Stand(turn=turn, aim=aim_pt, unsure=0.005),
-    )
+@pytest.fixture(autouse=True)
+def quick(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(session.time, "sleep", lambda _: None)
 
 
-def test_load_profiles_and_match() -> None:
-    profiles = calibrate.load_profiles(Path("profiles"))
-    assert len(profiles) >= 2
-    vivo = calibrate.DetectedDevice(transport="adb", model="V2454A", manufacturer="vivo")
-    matched = calibrate.match_profile(vivo, profiles)
-    assert matched is not None
-    assert matched.how == "phone"
-    assert matched.to_device().keep is False
-
-    sony = calibrate.DetectedDevice(transport="cdb", model="ILCE-7RM5", manufacturer="Sony")
-    matched_sony = calibrate.match_profile(sony, profiles)
-    assert matched_sony is not None
-    assert matched_sony.how == "sony"
-
-    unknown = calibrate.DetectedDevice(transport="adb", model="UnknownPhone", manufacturer="Acme")
-    assert calibrate.match_profile(unknown, profiles) is None
+@pytest.fixture(scope="module")
+def straight() -> Floats:
+    return 0.45 * Camera((1200, 1600)).photo((0.0, 0.0, FAR), 50, 0.6)
 
 
-def test_load_profile_invalid_how(tmp_path: Path) -> None:
-    bad = tmp_path / "bad.toml"
-    bad.write_text('name = "Bad"\nhow = "bluetooth"\n', encoding="utf-8")
-    with pytest.raises(ValueError, match="phone, sony, or hand"):
-        calibrate.load_profile(bad)
+@pytest.fixture(scope="module")
+def aside() -> Floats:
+    return 0.45 * Camera((1200, 1600)).photo((150.0, 0.0, FAR), 50, 0.6)
 
 
-def test_evaluate_seen_pass_and_fail(tmp_path: Path) -> None:
-    target = calibrate.Target(distance=2210.0, zoom=85.0, lux=630.0)
-    tols = calibrate.Tolerances(distance=0.04, sideways=1.0, upright=1.0, roll=2.0, lux_ratio=4.0, position_mm=50.0)
-
-    good = _make_seen(
-        tmp_path / "good.jpg",
-        focal=85.0,
-        width=1125.0,
-        roll=0.1,
-        sides=(-0.1, 0.05),
-        turn=(0.0, 0.0),
-        aim_pt=(0.0, 0.0),
-    )
-    ev_good = calibrate.evaluate_seen("good.jpg", good, target, 1.0, tols)
-    assert ev_good.chart_found is True
-    assert ev_good.passed is True
-    md = calibrate.render_evaluation(ev_good, "markdown")
-    assert "**PASS**" in md
-    assert "| Metric | Current | Target | Delta | Status |" in md
-
-    bad = _make_seen(
-        tmp_path / "bad.jpg",
-        focal=85.0,
-        width=1300.0,
-        roll=4.0,
-        sides=(-0.5, 0.9),
-        turn=(0.06, 0.05),
-        aim_pt=(120.0, 120.0),
-    )
-    ev_bad = calibrate.evaluate_seen("bad.jpg", bad, target, 1.0, tols)
-    assert ev_bad.passed is False
-    assert ev_bad.move != ""
-    js = json.loads(calibrate.render_evaluation(ev_bad, "json"))
-    assert js["passed"] is False
-    statuses = {m["label"]: m["status"] for m in js["metrics"]}
-    assert statuses["Light T/B"] == "WARN"
-    assert statuses["Roll / tilt"] == "FAIL"
+@pytest.fixture
+def seen(tmp_path: Path, straight: Floats) -> tuple[Seen, Seen]:
+    both = session.seen_in([save(tmp_path / "seen.jpg", straight)])
+    assert both is not None
+    return both
 
 
-def test_target_from_reference(tmp_path: Path) -> None:
-    (tmp_path / "setup.json").write_text(
-        json.dumps(
-            {
-                "distance": 2210,
-                "steps": [
-                    {
-                        "camera": "cam-a",
-                        "series": "jpeg",
-                        "zoom": 85.0,
-                        "width": 1121,
-                        "photos": 3,
-                        "sideways": 0.2,
-                        "upright": -0.3,
-                        "roll": 0.1,
-                        "right": 5,
-                        "below": -10,
-                        "lux": 500,
-                    }
-                ],
-                "doubts": [],
-            }
-        ),
-        encoding="utf-8",
-    )
-    fallback = calibrate.Target(distance=2210.0, zoom=80.0)
-    target = calibrate.target_from_reference(tmp_path, "cam-a", fallback, "a4")
-    assert target.zoom == 85.0
-    assert target.sideways == pytest.approx(0.2)
-    assert target.lux == pytest.approx(500.0)
+def here(**changed: float | None) -> check.Spot:
+    values: dict[str, float | None] = {"distance": FAR, "lux": 80.0, "sideways": 0.0, "upright": 0.0}
+    values |= {"unsure": 0.1, "right": 0.0, "below": 0.0} | changed
+    width, zoom = values.pop("width", None), values.pop("zoom", None)
+    spot = check.Spot(width=width or 1912.0, zoom=zoom or 50.0, distance=None, lux=None, paper=0.6, roll=0.0)
+    for name, value in values.items():
+        setattr(spot, name, value)
+    return spot
 
 
-def test_detect_connected_mocked(monkeypatch: pytest.MonkeyPatch) -> None:
-    def fake_run(cmd: list[str], **_: object) -> subprocess.CompletedProcess[str]:
-        if cmd[:2] == ["adb", "devices"]:
-            return subprocess.CompletedProcess(cmd, 0, "List of devices attached\nSERIAL1\tdevice\n", "")
-        if "ro.product.model" in cmd:
-            return subprocess.CompletedProcess(cmd, 0, "V2454A\n", "")
-        if "ro.product.manufacturer" in cmd:
-            return subprocess.CompletedProcess(cmd, 0, "vivo\n", "")
-        if cmd[:2] == ["cdb", "status"]:
-            return subprocess.CompletedProcess(cmd, 0, "ILCE-7RM5\n", "")
-        return subprocess.CompletedProcess(cmd, 1, "", "")
+@pytest.mark.parametrize(
+    ("changed", "state"),
+    [
+        ({}, "PASS"),
+        ({"distance": None}, "PASS"),
+        ({"distance": None, "zoom": 35.0}, "ADJUST"),  # the wrong zoom once passed
+        ({"distance": 2500.0}, "ADJUST"),
+        ({"right": 80.0, "sideways": -2.07}, "ADJUST"),
+        ({"sideways": 1.5}, "ADJUST"),
+        ({"roll": 2.5}, "ADJUST"),
+        ({"paper": 0.96}, "ADJUST"),
+        ({"lux": 5.0}, "ADJUST"),
+        ({"right": None, "below": None, "sideways": None, "upright": None}, "UNSURE"),  # and so did this
+    ],
+)
+def test_table_and_verdict_agree(seen: tuple[Seen, Seen], changed: dict[str, float | None], state: str) -> None:
+    found = calibrate.evaluate(seen, here(**changed), calibrate.Target(FAR, 80.0), 50)
+    assert found.state == state
+    statuses = {one.status for one in found.metrics}
+    assert ("FAIL" in statuses) == (state == "ADJUST")
+    assert ("UNKNOWN" in statuses) == (state == "UNSURE" or changed.get("zoom") is not None)
+    assert bool(found.todo) == (state != "PASS")
+    assert f"**{state}**" in calibrate.render(found)
 
-    monkeypatch.setattr(calibrate.subprocess, "run", fake_run)
-    found = calibrate.detect_connected()
-    assert len(found) == 2
-    assert found[0].transport == "adb"
-    assert found[0].model == "V2454A"
-    assert found[1].transport == "cdb"
+
+def session_before(folder: Path) -> Path:
+    step = {"camera": "made-up", "series": "jpeg", "zoom": 50.0, "width": 1912, "photos": 5, "right": 80, "lux": 503.7}
+    (folder / "setup.json").write_text(json.dumps({"distance": 2100, "steps": [step], "doubts": []}))
+    return folder
 
 
-def test_cli_list_profiles_and_empty_replay(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    assert main(["calibrate", "--list-profiles"]) == 0
-    out = capsys.readouterr().out
-    assert "vivo-x200-ultra.toml" in out
-    assert "sony-a7r5.toml" in out
+def test_an_earlier_session_gives_distance_and_light_but_not_the_place(tmp_path: Path, seen: tuple[Seen, Seen]) -> None:
+    before = session_before(tmp_path)
+    target = calibrate.aim_for(calibrate.Wish(ref=before), "made-up", 50)
+    assert (target.distance, target.lux) == (2100, 500)
+    table = calibrate.render(calibrate.evaluate(seen, here(lux=500.0), target, 50))
+    assert "**PASS**" in table
+    assert "| Place, right of the disc (mm) | 0 | 0 | 80 | OK |" in table
+    assert calibrate.aim_for(calibrate.Wish(ref=before, distance=2300), "made-up", 50).distance == 2300
+    with pytest.raises(session.Problem, match="no photos of made-up near 200 mm"):
+        calibrate.aim_for(calibrate.Wish(ref=before), "made-up", 200)
 
-    empty = tmp_path / "empty"
-    empty.mkdir()
-    assert main(["calibrate", "--path", str(empty)]) == 1
+
+class Pictures(Android):
+    """A phone whose photos show the chart, each from the next place."""
+
+    def __init__(self, folder: Path, *views: Floats) -> None:
+        super().__init__()
+        self.shots = [save(folder / f"view-{at}.jpg", view).read_bytes() for at, view in enumerate(views)]
+
+    @override
+    def __call__(self, *words: str, seconds: float = 0) -> str:
+        before = set(self.files)
+        answer = super().__call__(*words, seconds=seconds)
+        for path in self.files.keys() - before:
+            self.files[path] = (self.shots[min(len(self.taps), len(self.shots)) - 1], self.files[path][1])
+        return answer
+
+
+@pytest.fixture
+def profile(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> str:
+    (tmp_path / "work").mkdir()
+    monkeypatch.setattr(calibrate, "mkdtemp", lambda prefix: str(tmp_path / "work"))
+    monkeypatch.setattr(session.teardown, "taken_at", lambda path, zone: None)
+    file = tmp_path / "made-up.toml"
+    file.write_text(PROFILE)
+    return str(file)
+
+
+def test_live_loop_repeats_until_right_and_leaves_nothing_on_the_phone(
+    tmp_path: Path, profile: str, monkeypatch: pytest.MonkeyPatch, straight: Floats, aside: Floats
+) -> None:
+    phone, asked = Pictures(tmp_path, aside, straight), []
+    monkeypatch.setattr(session, "run", phone)
+
+    def confirm(text: str) -> bool:
+        asked.append(text)
+        return True
+
+    monkeypatch.setattr(session, "confirm", confirm)
+    assert main.main(["calibrate", "--profile", profile]) == 0
+    assert len(phone.taps) == 2
+    assert len(asked) == 1
+    assert "move the camera" in asked[0]
+    assert set(phone.files) == {"/sdcard/DCIM/old.jpg"}
+    assert not (tmp_path / "work").exists()
+
+
+def test_once_stops_after_one_photo_and_deletes_it(
+    tmp_path: Path,
+    profile: str,
+    monkeypatch: pytest.MonkeyPatch,
+    aside: Floats,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    phone = Pictures(tmp_path, aside)
+    monkeypatch.setattr(session, "run", phone)
+    assert main.main(["calibrate", "--profile", profile, "--once"]) == 1
+    said = capsys.readouterr().out
+    assert "**ADJUST**" in said
+    assert "stopped:" in said
+    assert set(phone.files) == {"/sdcard/DCIM/old.jpg"}
+
+
+def test_a_photo_that_cannot_be_removed_keeps_its_copy(
+    tmp_path: Path,
+    profile: str,
+    monkeypatch: pytest.MonkeyPatch,
+    straight: Floats,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setattr(session, "run", Pictures(tmp_path, straight))
+
+    def unplugged(self: session.Phone, path: str) -> None:
+        raise outside.Problem("adb: no device")
+
+    monkeypatch.setattr(session.Phone, "delete", unplugged)
+    assert main.main(["calibrate", "--profile", profile, "--once"]) == 1
+    assert "could not be removed" in capsys.readouterr().out
+    assert len(list((tmp_path / "work").rglob("*.jpg"))) == 1
+
+
+def test_trying_a_profile_checks_every_step(
+    tmp_path: Path, profile: str, monkeypatch: pytest.MonkeyPatch, straight: Floats
+) -> None:
+    phone, said = Pictures(tmp_path, straight), []  # it stays at 50 mm, although the profile also has 35
+    monkeypatch.setattr(session, "run", phone)
+    assert not calibrate.attempt(profile, FAR, "a4", said.append)
+    assert [line for line in said if "wrong zoom" in line] == [
+        "35 mm: wrong zoom, or the camera is not at this distance"
+    ]
+    assert set(phone.files) == {"/sdcard/DCIM/old.jpg"}
+
+
+def test_photos_that_exist_are_checked_and_stay(
+    tmp_path: Path, straight: Floats, capsys: pytest.CaptureFixture[str]
+) -> None:
+    photo = save(tmp_path / "good.jpg", straight)
+    assert main.main(["calibrate", "--path", str(photo), "--zoom", "50"]) == 0
+    assert "**PASS**" in capsys.readouterr().out
+    assert main.main(["calibrate", "--path", str(photo)]) == 1
+    assert "add --zoom" in capsys.readouterr().out
+    save(tmp_path / "empty.jpg", straight * 0 + 0.4)
+    assert main.main(["calibrate", "--path", str(tmp_path), "--zoom", "50", "--format", "json"]) == 1
+    assert [one["state"] for one in json.loads(capsys.readouterr().out)] == ["LOST", "PASS"]
+    assert photo.exists()
+    assert main.main(["calibrate", "--path", str(tmp_path / "nothing")]) == 1
+
+
+def test_profiles_are_listed_with_what_is_connected(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    there = [profiles.Connected("phone", "SECRET", "V2454A", "vivo"), profiles.Connected("phone", "SECRET", "X", "Y")]
+    monkeypatch.setattr(profiles, "connected", lambda: (there, ["cdb is not installed"]))
+    assert main.main(["profiles"]) == 0
+    said = capsys.readouterr().out
+    assert "connected: vivo V2454A: vivo-x200-ultra" in said
+    assert "connected: Y X: no profile yet" in said
+    assert "SECRET" not in said

@@ -76,4 +76,4 @@ fail_under = 80
 source_paths = ["src/realdetail"]
 pytest_add_cli_args = ["--no-cov"]
 mutate_only_covered_lines = true
-also_copy = ["cdb", "examples"]  # read by tests
+also_copy = ["cdb", "examples", "profiles"]  # read by tests

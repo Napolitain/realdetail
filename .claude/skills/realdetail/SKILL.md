@@ -14,7 +14,10 @@ description: Runs lab-style camera tests from photos of a printed chart and buil
 - Do not keep only the sharpest photo. Set aside only faulty ones: blurred, wrong zoom, or
   something in the way.
 - Prefer a test plan: copy `examples/plan.toml`, and run `shoot` with `--camera` for one
-  camera at a time. Find the places to tap from a screenshot, and try each step once.
+  camera at a time. Each camera of the plan names its profile. Run `realdetail profiles` first: if a
+  camera has none, make it with the `camera-profile` skill, and do not write taps into the plan.
+- If a profile has an `ask`, or the setup has to be corrected, `shoot` waits for Enter. Then the person
+  has to run it in their own terminal: give them the command.
 - Start and end every session with the reference camera. If it reports a difference, fix the
   setup. Never delete `reference.json` to get past it; ask the person.
 - One step per message, in short plain words. Do not make people wait: take the photos

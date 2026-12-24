@@ -93,26 +93,33 @@ def leeway(here: Spot, distance: float) -> float:
     return max(BESIDE, distance * math.tan(math.radians(here.unsure or 0)))
 
 
+def beside(here: Spot, distance: float) -> tuple[float, float] | None:
+    """Degrees that the camera points beside the disc, to the right and below, or None if not known."""
+    if here.right is None or here.below is None or here.sideways is None or here.upright is None:
+        return None
+    pairs = ((here.right, here.sideways), (here.below, here.upright))
+    across, down = (math.degrees(math.atan2(off, distance)) + angle for off, angle in pairs)
+    return across, down
+
+
 def move(here: Spot, distance: float) -> str:
     """How to put the camera straight in front of the disc, or nothing if it is.
 
     The place comes first: turning a camera that stands aside only makes it look at the disc at an angle.
     """
-    if here.right is None or here.below is None or here.sideways is None or here.upright is None:
+    points = beside(here, distance)
+    if points is None or here.right is None or here.below is None:
         return ""
     limit = leeway(here, distance)
     sides = ((here.right, "left", "right"), (here.below, "up", "down"))
     ways = [f"{abs(off) / 10:.0f} cm {back if off > 0 else on}" for off, back, on in sides if abs(off) > limit]
     if ways:
         return f"it is not in front of the disc: move the camera {' and '.join(ways)}, and point it at the disc again"
-    turns = []
-    for off, angle, back, on in (
-        (here.right, here.sideways, "left", "right"),
-        (here.below, here.upright, "up", "down"),
-    ):
-        beside = math.degrees(math.atan2(off, distance)) + angle  # of the disc, in the middle of the photo
-        if abs(beside) > POINTED:
-            turns.append(f"{abs(beside):.1f} degrees {back if beside > 0 else on}")
+    turns = [
+        f"{abs(off):.1f} degrees {back if off > 0 else on}"
+        for off, back, on in zip(points, ("left", "up"), ("right", "down"), strict=True)
+        if abs(off) > POINTED
+    ]
     return f"it does not point at the disc: turn the camera {' and '.join(turns)}, without moving it" if turns else ""
 
 
