@@ -21,7 +21,15 @@ def test_pictures_are_cut_to_the_chart(limit: tuple[float, float]) -> None:
 
 @pytest.mark.parametrize(
     "text",
-    ["IMG_20261223_1", "DSC08945", "/Users/someone", "a@b.org", "host.name.ts.net", '<img src="https://a.org/b">'],
+    [
+        "IMG_20261223_1",
+        "DSC08945",
+        "P1110011",
+        "/Users/someone",
+        "a@b.org",
+        "host.name.ts.net",
+        '<img src="https://a.org/b">',
+    ],
 )
 def test_private_text_stops_the_site(tmp_path: Path, text: str) -> None:
     (tmp_path / "index.html").write_text(f"<p>{text}</p>")

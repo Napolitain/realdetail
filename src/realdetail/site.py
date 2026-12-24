@@ -141,7 +141,7 @@ style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 
   Cache-Control: public, max-age=31536000, immutable
 """
 PRIVATE = {
-    "a file name of a photo": re.compile(r"(IMG_|DSC|PXL_)\d|\d{8}_\d{6}"),
+    "a file name of a photo": re.compile(r"(IMG_|DSC|PXL_)\d|\bP\d{7}\b|\d{8}_\d{6}"),
     "a folder of a computer": re.compile(r"/(Users|home)/\w"),
     "an email address": re.compile(r"\b[\w.]+@[\w-]+\.[a-z]{2,}"),
     "a tailnet address": re.compile(r"\.ts\.net"),
