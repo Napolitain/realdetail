@@ -117,3 +117,7 @@ def test_shift_between_colours() -> None:
 @given(st.floats(0, 100))
 def test_greys_stay_in_order(bright: float) -> None:
     assert 0 <= chart.grey(bright) <= chart.grey(min(bright + 1, 100)) <= 1.0001
+
+
+def test_nothing_is_found_on_an_evenly_bright_wall() -> None:
+    assert sharpness.centred(np.ones((200, 200)), 100, 100, 40) is None

@@ -121,6 +121,8 @@ def centred(raw: Floats, x: float, y: float, reach: float) -> Point | None:
         if len(values) < 100:
             return None
         inside = values < np.percentile(values, [10, 95]).mean()
+        if not inside.any():
+            return None  # Evenly bright, such as a clipped wall.
         x, y = float(columns[inside].mean()), float(rows[inside].mean())
     return x, y
 
