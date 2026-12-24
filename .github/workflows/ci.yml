@@ -10,6 +10,8 @@ jobs:
         runs-on: ubuntu-26.04
         steps:
             - uses: actions/checkout@v7.0.1
+              with:
+                  submodules: true
 
             - uses: astral-sh/setup-uv@v10.2.0
 

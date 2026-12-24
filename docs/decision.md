@@ -40,7 +40,8 @@ and are the owner's to correct.
 | 2026-12-24 | Work on the main branch, and push often. | Finished work was missing on GitHub. | High |
 | 2026-12-24 | Keep the printable PDF charts in the repository. | They were missing on GitHub, where they are looked for. | High |
 | 2026-12-24 | Keep analysis here and camera control in [cdb](https://github.com/Napolitain/cdb), used as a submodule. | The analysis is a project of its own. | High |
-| 2026-12-24 | cdb keeps its own health and sharpness checks, even if some code is there twice. | Reason not given. | Medium |
+| 2026-12-24 | realdetail depends on cdb, never the other way round. | Two repositories that need each other are confusing. | High |
+| 2026-12-24 | cdb keeps its own health and sharpness checks, even if some code is there twice. A test here compares both copies. | A bug fixed in one copy would stay in the other. Why cdb keeps them: not given. | Medium |
 | 2026-12-23 | Never change camera firmware, or do anything that could break a camera. | It may break the camera for good. | High: "strictly forbidden" |
 
 ## Replaced
