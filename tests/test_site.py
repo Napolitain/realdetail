@@ -1,4 +1,5 @@
 import json
+import re
 from pathlib import Path
 
 import numpy as np
@@ -7,6 +8,8 @@ from PIL import Image
 
 from realdetail import cameras, site
 from tests.made_up import Camera
+
+COLOUR = re.compile(r"--c(\d+):light-dark\((#\w+),(#\w+)\)")
 
 
 @pytest.mark.parametrize("limit", [site.SEEN, site.SEEN_BOARD])
@@ -35,6 +38,15 @@ def test_private_text_stops_the_site(tmp_path: Path, text: str) -> None:
     (tmp_path / "index.html").write_text(f"<p>{text}</p>")
     with pytest.raises(site.Unsafe):
         site.check(tmp_path)
+
+
+def test_every_colour_of_the_page_is_used_before_one_repeats() -> None:
+    page = Path(site.__file__).with_name("page.html").read_text()
+    colours = [(int(number), pair) for number, *pair in COLOUR.findall(page)]
+    assert [number for number, _ in colours] == list(range(len(colours)))
+    assert f"cams.length%{len(colours)}}}" in page
+    for theme in (0, 1):
+        assert len({pair[theme] for _, pair in colours}) == len(colours)
 
 
 def test_foreign_folders_are_not_cleared(tmp_path: Path) -> None:

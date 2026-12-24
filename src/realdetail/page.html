@@ -8,7 +8,7 @@
 :root{color-scheme:light dark;--bg:light-dark(#fff,#191919);--ink:light-dark(#191919,#efefef);--soft:light-dark(#5c5c5c,#a6a6a6);
 --line:light-dark(#e4e4e4,#343434);--wash:light-dark(#f4f4f2,#222);
 --c0:light-dark(#257de0,#338ced);--c1:light-dark(#f47230,#e76624);--c2:light-dark(#00b894,#00a888);--c3:light-dark(#f2a600,#d28e05);
---c4:light-dark(#ee7fac,#e24d8b);--c5:light-dark(#008a17,#0aac23);--c6:light-dark(#6a4ce2,#9887ef);--c7:light-dark(#ec4647,#eb6263)}
+--c4:light-dark(#ee7fac,#e24d8b);--c5:light-dark(#008a17,#0aac23);--c6:light-dark(#6a4ce2,#9887ef);--c7:light-dark(#ec4647,#eb6263);--c8:light-dark(#7d1f5f,#f0b0e0)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Archivo,"Helvetica Neue",Arial,sans-serif;overflow-x:clip}
@@ -126,7 +126,7 @@ const more=(r,n)=>r?.limit.includes(n)?'+':'';
 const num=(v,d=0)=>v==null?'–':(Math.abs(v)<.5/10**d?0:v).toLocaleString('en-US',{minimumFractionDigits:d,maximumFractionDigits:d});
 // A camera that changes lenses is one camera here, and shows the lens that is chosen for it.
 const body=id=>D.rows.find(r=>r.cam===id)?.camera??id,cams=[];
-for(const c of D.cameras){const id=body(c.id),old=cams.find(o=>o.id===id);if(old)old.glass.push(c);else cams.push({...c,id,glass:c.lens?[c]:[],c:`var(--c${cams.length%8})`})}
+for(const c of D.cameras){const id=body(c.id),old=cams.find(o=>o.id===id);if(old)old.glass.push(c);else cams.push({...c,id,glass:c.lens?[c]:[],c:`var(--c${cams.length%9})`})}
 for(const r of D.rows){r.glass=r.cam;r.cam=r.camera}
 const STOPS=[14,24,35,50,85,115,170,230],LOW=Math.max(12,Math.min(...D.rows.map(r=>r.focal))),HIGH=350;
 const KINDS=[['finished','Finished photo'],['RAW','RAW']];
