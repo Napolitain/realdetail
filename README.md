@@ -39,7 +39,8 @@ uv run realdetail site FOLDER site       # the public website, without private d
 `names.json`, `light.json` and `notes.md` in FOLDER are optional; the start of
 [cameras.py](src/realdetail/cameras.py) describes them.
 
-**Ready to print: [charts/](charts/).** After changing `chart.py`, write them again with
+**Ready to print: [charts/](charts/).** Prefer A4, which is the easiest to reproduce; the
+others are alternatives. After changing `chart.py`, write them again with
 `uv run realdetail charts charts`.
 
 | Chart | For |
