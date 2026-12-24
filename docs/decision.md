@@ -16,6 +16,11 @@ and are the owner's to correct.
 
 | Date | What | Why | Confidence |
 |---|---|---|---|
+| 2026-12-24 | On a phone: calibrate at the longest zoom with real photos, then check, then take all photos in one go. | The live picture gave wrong distances, and copying after each photo took far too long. | High |
+| 2026-12-24 | Always focus on the disc in the middle. | It helps the focus. | High |
+| 2026-12-24 | 5 photos in 1 round by default. 5 in 2 rounds, or 3 in 2, are the alternatives. | Reason not given; speed matters. | High |
+| 2026-12-24 | Slow down if the phone skips its processing. | Photos taken as a burst are worse. | High |
+| 2026-12-24 | Remove the photos of a test from the phone after comparing the copies. | They are only needed on the computer. | High |
 | 2026-12-24 | Before each series, take one temporary photo, announce distance, angle and light, and delete it. | To know whether they are right before shooting. | High |
 | 2026-12-24 | Always go from the longest zoom to the widest, on all devices, and check the setup at the longest. | It is easiest there to estimate angle, distance and the rest. | Medium to high: "i think always" |
 | 2026-12-24 | Use the best settings each camera has: HEIF if possible, 10 bits, and RAW. The plan checks it. | Reason not given. | High: "must ensure" |

@@ -5,27 +5,33 @@ FOLDER/camera/series/round-N/step/, so a step that has all its photos is not tak
 """
 
 import json
+import re
 import shlex
 import subprocess
 import time
 import tomllib
 from collections.abc import Callable, Sequence
+from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Protocol, cast
 
 import numpy as np
 
-from realdetail import chart, check, faults, photos, settings, sharpness, stance, teardown
+from realdetail import aim, burst, chart, check, faults, photos, settings, sharpness, stance, teardown
 from realdetail.cameras import DIAGONAL
 from realdetail.raw import load
 from realdetail.shapes import Look, Unmeasured
 from realdetail.stance import Seen
 
+FOCUS = 1.5  # seconds for the camera to focus after a tap
 TRIES = 3  # for one photo, before asking the person
 ZOOM = 0.05  # how far the zoom of a photo may be from the plan
 SOFTER = 0.75  # least edge sharpness, compared with the best photo of the step
-WAITS = 40  # times 0.7 s, for the files of one photo
+WAITS = 60  # looks at the phone, 0.6 s apart, for the files of one photo
+STEADY = 6  # looks without a change: a vivo replaces its quick first version after up to 2.6 s
+AROUND = 220  # mm around the disc of the middle sheet
 MOVED = 0.25  # change of brightness that counts as something new in the view
 TOLERANCE = {"light": 0.05, "distance": 0.01, "tilt": 1.0, "real": 0.03}
 PHONE_PHOTOS = "/sdcard/DCIM"
@@ -58,6 +64,8 @@ class Device:
     reference: bool = False
     files: list[str] = field(default_factory=list)  # what each photo must give: raw, heif, jpeg
     bits: int = 0  # least bits for each colour of a HEIF
+    screen: list[int] = field(default_factory=list)  # live picture in a turned screenshot: left, top, right, bottom
+    voice: str = ""  # en or fr: also speaks while the setup is calibrated
     keep: bool = False  # leave the photos on the phone, or save them on the card too
 
 
@@ -68,7 +76,7 @@ class Plan:
     folder: Path
     cameras: list[Device]
     photos: int = 5
-    rounds: int = 2
+    rounds: int = 1
     distance: float = 2210
     paper: str = "a4"
     lux: float | None = None  # if given, a check stops when the light is very different
@@ -136,8 +144,11 @@ class Phone:
     """An Android phone. Only its camera app is tapped. Of its photos, only those that this
     program took are ever removed, by the rules of teardown.py."""
 
-    def __init__(self, device: Device, test: Path, adb: Callable[..., str] = run) -> None:
-        self.device, self.adb = device, adb
+    def __init__(self, device: Device, test: Path, adb: Callable[..., str] = run, distance: float = 2210) -> None:
+        self.device, self.adb, self.distance = device, adb, distance
+        self.zoom = 0.0  # of the step that is being taken
+        self.tall = 0  # pixels of the longer side of the screen
+        self.disc = (0.0, 0.0)  # mm of the disc from the middle of a photo, found by the calibration
         self.folders = [test, *(test.with_name(test.name + end) for end in ("-not-used", "-reference", "-check"))]
         self.ledger = test / device.folder / "copied-from-phone.jsonl"
 
@@ -149,8 +160,10 @@ class Phone:
         self.adb("adb", "shell", "input", "tap", str(x), str(y))
 
     def listed(self) -> dict[str, tuple[int, int]]:
-        """Size and time of all photos, by path."""
-        found = self.adb("adb", "shell", f"find {PHONE_PHOTOS} -type f -exec stat -c '%s %Y %n' {{}} +")
+        """Size and time of all photos, by path. Hidden folders only hold unfinished ones on some phones."""
+        found = self.adb(
+            "adb", "shell", f"find {PHONE_PHOTOS} -type f -not -path '*/.*' -exec stat -c '%s %Y %n' {{}} +"
+        )
         lines = [line.split(" ", 2) for line in found.splitlines()]
         kinds = photos.RAW | photos.FINISHED
         return {
@@ -158,6 +171,126 @@ class Phone:
             for parts in lines
             if len(parts) == 3 and Path(parts[2]).suffix.lower() in kinds
         }
+
+    def spot(self, zoom: float) -> tuple[int, int]:
+        """Where to touch the screen to focus on the disc, or on the middle before the disc is known."""
+        left, top, right, bottom = self.device.screen
+        x, y = (left + right) / 2, (top + bottom) / 2
+        dense = float(np.hypot(right - left, bottom - top)) / (DIAGONAL * self.distance / zoom)
+        across, down = x + self.disc[0] * dense, y + self.disc[1] * dense
+        if left < across < right and top < down < bottom:
+            x, y = across, down
+        if not self.tall:
+            self.tall = max(int(side) for side in re.findall(r"\d+", self.adb("adb", "shell", "wm", "size"))[-2:])
+        return round(y), self.tall - 1 - round(x)  # `screen` is turned, and touches are upright
+
+    def focus(self) -> None:
+        """Taps the disc of the middle sheet."""
+        if self.device.screen:
+            self.tap(*self.spot(self.zoom))
+            time.sleep(FOCUS)
+
+    def shoot_all(
+        self, wanted: list[tuple[Path, Step, int]], pause: float
+    ) -> tuple[list[tuple[Path, list[Path]]], str]:
+        """Takes many photos in one go, for each folder a number at one zoom, and then copies all.
+
+        Returns the folder and files of each photo, and why it stopped early.
+        """
+        series = [
+            burst.Series(str(at), step.taps, self.spot(step.zoom), count) for at, (_, step, count) in enumerate(wanted)
+        ]
+        before, zone = self.listed(), self.clock()[1]
+        answer = self.adb(
+            "adb", "shell", burst.script(self.device.app, self.device.shutter, series, pause), seconds=900
+        )
+        taken_now, why = burst.shots(answer)
+        new = self.finished(before)
+        groups: list[tuple[Path, dict[str, tuple[int, int]], burst.Shot]] = []
+        stems: set[str] = set()
+        for shot in taken_now:
+            stem = Path(shot.file).stem
+            if stem in stems:
+                continue
+            stems.add(stem)
+            about = {path: value for path, value in new.items() if Path(path).stem == stem}
+            if about:
+                folder = wanted[int(shot.name)][0]
+                groups.append((folder, about, shot))
+        return self.copied_all(groups, zone), why
+
+    def finished(self, before: dict[str, tuple[int, int]]) -> dict[str, tuple[int, int]]:
+        """All new photos, once none of them has changed for some seconds."""
+        last, same = None, 0
+        for _ in range(WAITS):
+            new = {path: about for path, about in self.listed().items() if path not in before and about[0]}
+            same = same + 1 if new == last else 0
+            if same >= STEADY:
+                break
+            last = new
+            time.sleep(0.5)
+        return last or {}
+
+    def copied_all(
+        self, groups: list[tuple[Path, dict[str, tuple[int, int]], burst.Shot]], zone: str
+    ) -> list[tuple[Path, list[Path]]]:
+        """Copies all photos at once, compares both copies, and writes down what was copied."""
+        if not groups:
+            return []
+        paths = [path for _, about, _ in groups for path in about]
+        words = " ".join(shlex.quote(path) for path in paths)
+        there = {
+            line.split(maxsplit=1)[1].strip(): line.split(maxsplit=1)[0]
+            for line in self.adb("adb", "shell", f"sha256sum {words}").splitlines()
+        }
+        serial = self.serial()
+        first = max((entry.shot for entry in teardown.read(self.ledger)), default=0) + 1
+        entries: list[teardown.Copied] = []
+        done: list[tuple[Path, list[Path]]] = []
+        with TemporaryDirectory(dir=groups[0][0]) as staging:
+            self.adb("adb", "pull", "-a", *paths, staging, seconds=600)
+            for number, (folder, about, shot) in enumerate(groups, first):
+                files = []
+                for path, (size, modified) in about.items():
+                    file = folder / Path(path).name
+                    if file.exists():
+                        raise Problem(f"{file} is already there, and is not replaced")
+                    digest = teardown.digest(Path(staging) / file.name)
+                    if digest != there.get(path):
+                        raise Problem(f"{file.name} was not copied correctly: check the cable, and start again")
+                    (Path(staging) / file.name).rename(file)
+                    files.append(file)
+                    entries.append(
+                        teardown.Copied(serial, number, path, size, modified, digest, shot.before, shot.after, zone)
+                    )
+                done.append((folder, files))
+        teardown.write(self.ledger, entries)
+        return done
+
+    def wait(self) -> None:
+        """Returns once the phone was moved and is still again, or after a while."""
+        self.disc = (0.0, 0.0)  # where it should be after the movement
+        start, last, still = self.level(), None, 0
+        for _ in range(60):
+            time.sleep(0.5)
+            now = self.level()
+            if now is None or start is None:
+                continue
+            moved = max(abs(a - b) for a, b in zip(now, start, strict=True)) > 0.2
+            still = still + 1 if last and max(abs(a - b) for a, b in zip(now, last, strict=True)) < 0.06 else 0
+            last = now
+            if still >= (5 if moved else 20):
+                return
+
+    def level(self) -> tuple[float, float] | None:
+        """Tilt and level from the gravity sensor that the camera app already uses."""
+        _, found, rest = self.adb("adb", "shell", "dumpsys", "sensorservice").partition("gravity  Non-wakeup: last")
+        rows = [re.findall(r"-?\d+\.\d+(?=,)", line)[-3:] for line in rest.split("\n\t")[1:11]] if found else []
+        known = [[float(value) for value in row] for row in rows if len(row) == 3]
+        if not known:
+            return None
+        x, y, z = np.mean(known[-4:], axis=0)
+        return float(np.degrees(np.arcsin(-z / np.sqrt(x * x + y * y + z * z)))), float(np.degrees(np.arctan2(-y, -x)))
 
     def clock(self) -> tuple[int, str]:
         """Seconds and time zone of the phone, whose clock may differ from the one here."""
@@ -175,24 +308,27 @@ class Phone:
         self.adb("adb", "shell", f"rm {shlex.quote(path)}")
 
     def prepare(self, step: Step) -> None:
+        self.zoom = step.zoom
         for x, y in step.taps:
             self.tap(x, y)
             time.sleep(1)
 
     def shoot(self, folder: Path) -> list[Path]:
-        """Takes one photo and copies its files once the phone has finished writing them."""
-        before, last = self.listed(), {}
+        """Focuses on the middle sheet, takes one photo and copies its files once they are finished."""
+        self.focus()
+        before, last, same = self.listed(), {}, 0
         start, zone = self.clock()
         if self.device.shutter:
             self.tap(*self.device.shutter)
         else:
             self.adb("adb", "shell", "input", "keyevent", "25")
         for turn in range(WAITS):
-            time.sleep(0.7)
+            time.sleep(0.1)
             new = {path: about for path, about in self.listed().items() if path not in before and about[0]}
             # RAW files often come some seconds after the finished photo.
             complete = not settings.missing([Path(path) for path in new], self.device.files) or turn == WAITS - 1
-            if new and new == last and complete:
+            same = same + 1 if new and new == last else 0
+            if same >= STEADY and complete:
                 return self.copied(new, folder, start, zone)
             last = new
         raise Problem(f"{self.device.name} took no photo")
@@ -228,9 +364,8 @@ class Phone:
         return count
 
     def discard(self, files: list[Path], say: Callable[[str], None]) -> None:
-        """Removes a photo that was only a check, on the phone and then here."""
-        if not self.device.keep:
-            self.remove(say, {file.name for file in files})
+        """Removes a photo that was only a check, on the phone and then here. `keep` is for the test's photos."""
+        self.remove(say, {file.name for file in files})
         erase(files)
 
     def finish(self, say: Callable[[str], None]) -> None:
@@ -290,7 +425,7 @@ class Hand:
 
 def reach(plan: Plan, device: Device) -> Shooter:
     if device.how == "phone":
-        return Phone(device, plan.folder)
+        return Phone(device, plan.folder, distance=plan.distance / chart.PAPERS[plan.paper].size)
     return Sony(device) if device.how == "sony" else Hand(device)
 
 
@@ -313,6 +448,14 @@ def look(path: Path) -> Look:
     }
 
 
+def changed(one: Look, other: Look) -> float:
+    """The largest change between two photos in a quarter of the area around the middle sheet. Further
+    out, moving shadows of trees and people beside the chart do not spoil a photo."""
+    reach = max(2, min(20, round(40 * AROUND / (0.8 * one["seen"]))))
+    near = (one["tiny"] - other["tiny"])[20 - reach : 20 + reach, 20 - reach : 20 + reach]
+    return float(np.abs(near.reshape(2, reach, 2, reach).mean((1, 3))).max())
+
+
 def wrong(one: Look, others: Sequence[Look], zoom: float, distance: float) -> str:
     """Why a photo should be taken again, or nothing."""
     taken = DIAGONAL * distance / one["seen"]
@@ -323,7 +466,7 @@ def wrong(one: Look, others: Sequence[Look], zoom: float, distance: float) -> st
     best = max((other["sharp"] or 0.0 for other in others), default=0.0)
     if 0 < (one["sharp"] or 0.0) < SOFTER * best:
         return "it is blurred"
-    if others and float(np.abs(one["tiny"] - others[0]["tiny"]).max()) > MOVED:
+    if others and changed(one, others[0]) > MOVED:
         return "something moved into the view, or the camera moved"
     return ""
 
@@ -410,6 +553,77 @@ def photograph(
             raise Problem(f"{device.name} at {step.zoom:g} mm failed {TRIES} times: {why}")
 
 
+def photograph_all(plan: Plan, device: Device, camera: Phone, say: Callable[[str], None]) -> None:
+    """Takes all missing photos in one go, and checks them quickly afterwards. Only bad ones are taken again."""
+    distance = plan.distance / chart.PAPERS[plan.paper].size
+    steps = [(place(plan, device, number, step), step) for number in range(1, plan.rounds + 1) for step in device.steps]
+    for folder, _ in steps:
+        folder.mkdir(parents=True, exist_ok=True)
+    pace = 0
+    for _ in range(TRIES + len(burst.PAUSES)):
+        wanted = [(folder, step, lack) for folder, step in steps if (lack := plan.photos - len(taken(folder))) > 0]
+        if not wanted:
+            return
+        say(f"{device.name}: taking {sum(lack for _, _, lack in wanted)} photos in one go")
+        began = time.monotonic()
+        done, why = camera.shoot_all(wanted, burst.PAUSES[pace])
+        say(f"{device.name}: {len(done)} photos taken and copied in {time.monotonic() - began:.0f} s")
+        bad, hurried = review(plan, device, [(folder, step) for folder, step, _ in wanted], distance, say)
+        say(f"{device.name}: checked, {bad} to take again")
+        if hurried and pace + 1 < len(burst.PAUSES):
+            pace += 1
+            say(f"{device.name}: it skipped the processing of {hurried} photos, so going slower")
+        if why:
+            raise Problem(f"{device.name}: {why}. Start again to go on")
+    raise Problem(f"{device.name}: some photos stay bad after several tries")
+
+
+def glance(file: Path | None) -> Look | str:
+    """The quick check of one photo, or what is wrong with it."""
+    if file is None:
+        return "no photo was saved"
+    try:
+        return look(file)
+    except Problem as problem:
+        return str(problem)
+
+
+def size(files: list[Path]) -> int:
+    """Bytes of the finished photo, or of RAW without one."""
+    file = checked(files)
+    return file.stat().st_size if file is not None else 0
+
+
+def review(
+    plan: Plan, device: Device, steps: list[tuple[Path, Step]], distance: float, say: Callable[[str], None]
+) -> tuple[int, int]:
+    """Checks the photos of some steps, several at once, and sets bad ones aside. Returns how
+    many, and how many of them the phone did not process."""
+    photos_of = [(folder, step, files) for folder, step in steps for files in shots(folder)]
+    with ProcessPoolExecutor(max_workers=4) as pool:
+        looks = list(pool.map(glance, [checked(files) for _, _, files in photos_of]))
+    good: dict[Path, list[Look]] = {}
+    bad = hurried = 0
+    usual = {
+        folder: float(np.median([size(files) for at, _, files in photos_of if at == folder] or [0]))
+        for folder, _ in steps
+    }
+    for (folder, step, files), one in zip(photos_of, looks, strict=True):
+        if why := settings.problem(files, device.files, device.bits):
+            raise Problem(f"{files[0]}: {device.name} is not set up for the plan: {why}")
+        why = one if isinstance(one, str) else wrong(one, good.get(folder, []), step.zoom, distance)
+        if size(files) < usual[folder] / 2:
+            why = "the phone saved only its quick version"
+            hurried += 1
+        if isinstance(one, str) or why:
+            set_aside(plan, device, folder, files)
+            say(f"{device.name} {step.zoom:g} mm: again, because {why}")
+            bad += 1
+        else:
+            good.setdefault(folder, []).append(one)
+    return bad, hurried
+
+
 def place(plan: Plan, device: Device, number: int, step: Step) -> Path:
     """The folder for one step in one round."""
     return plan.folder / device.folder / device.series / f"round-{number}" / f"{step.zoom:g}"
@@ -419,6 +633,39 @@ def missing(plan: Plan, device: Device) -> bool:
     """Whether any photo of a camera is still to be taken."""
     folders = [place(plan, device, number, step) for number in range(1, plan.rounds + 1) for step in device.steps]
     return any(not folder.exists() or len(taken(folder)) < plan.photos for folder in folders)
+
+
+def analyse(plan: Plan, device: Device, camera: Phone, zoom: float, say: Callable[[str], None]) -> aim.Analysis | None:
+    """Takes one photo, reads angle, distance and light from it, and deletes it again."""
+    folder = plan.folder.with_name(plan.folder.name + "-check") / device.folder
+    folder.mkdir(parents=True, exist_ok=True)
+    camera.prepare(next(step for step in device.steps if step.zoom == zoom))
+    files = camera.shoot(folder)
+    try:
+        both, file = seen_in(files), checked(files)
+        where = aim.aimed(file, camera.distance, zoom) if file is not None and both is not None else None
+    finally:
+        camera.discard(files, say)
+    if both is None or where is None:
+        return None
+    camera.disc = (where.x, where.y)
+    return aim.Analysis(where, check.spot(*both, zoom, plan.distance, chart.PAPERS[plan.paper].size))
+
+
+def calibrate(plan: Plan, device: Device, camera: Shooter, say: Callable[[str], None]) -> None:
+    """Guides the person with photos at the longest zoom until the phone stands right, before the check."""
+    if not isinstance(camera, Phone) or not device.screen:
+        return
+    language, tell = device.voice or "en", aim.speaker(device.voice, say)
+    wide = min((step.zoom for step in device.steps), key=lambda zoom: abs(zoom - 28))
+    tell(aim.TEXTS[language]["start"])
+
+    def photo(zoom: float) -> aim.Analysis | None:
+        return analyse(plan, device, camera, zoom, say)
+
+    if aim.line_up(photo, camera.wait, tell, (wide, device.steps[0].zoom), camera.distance, language) is None:
+        raise Problem(f"{device.name}: the calibration took too long. Start again")
+    tell(aim.TEXTS[language]["done"])
 
 
 def try_out(plan: Plan, device: Device, camera: Shooter, say: Callable[[str], None]) -> list[Path]:
@@ -510,12 +757,18 @@ def serve(plan: Plan, device: Device, camera: Shooter, say: Callable[[str], None
     if better := settings.advice(device.files, device.bits):
         say(f"{device.name}: {better}")
     if missing(plan, device):
+        calibrate(plan, device, camera, say)
         examine(plan, device, camera, say, anyway)
     if device.reference:
         say(f"{device.name}: checking light, distance and sharpness")
         if different := reference(plan, device, camera, time.strftime("%Y-%m-%d-%H%M%S")):
             raise Problem("the setup differs from the first session. " + "; ".join(different))
         say("The setup is the same as in the first session.")
+    if isinstance(camera, Phone) and device.screen:
+        photograph_all(plan, device, camera, say)
+        camera.finish(say)
+        say(f"{device.name}: done, you can take it off the tripod")
+        return
     for number in range(1, plan.rounds + 1):
         for step in device.steps:
             photograph(plan, device, step, place(plan, device, number, step), camera, say)

@@ -3,7 +3,7 @@
 
 folder = "~/Pictures/my-camera-test"
 photos = 5       # for each step and round
-rounds = 2       # all steps, then all again: shows whether a camera changes its mind
+rounds = 1       # 2 takes all steps again (5 x 2, or 3 x 2): shows whether a camera changes its mind
 distance = 2210  # mm from the lens to the wall
 paper = "a4"
 lux = 80         # roughly; leave out if you do not know it
@@ -35,6 +35,9 @@ how = "phone"    # through adb
 app = "com.sec.android.app.camera"  # nothing is tapped unless this app is in front
 shutter = [2594, 720]               # leave out to use the volume key
 files = ["raw", "heif"]             # use the best that the phone has
+# screen = [832, 0, 2752, 1440]     # the live picture in a screenshot held sideways: left, top, right,
+#                                   # bottom. Turns on the guided calibration and the fast capture
+# voice = "en"                      # or "fr": says aloud what to move, on a Mac
 # keep = true  # leaves the photos on the phone; for a Sony, also saves them on the card
 # Choose zooms on both sides of a place where the processing changes, not on it.
 steps = [

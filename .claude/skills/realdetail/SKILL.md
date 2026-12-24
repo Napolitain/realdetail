@@ -10,7 +10,7 @@ description: Runs lab-style camera tests from photos of a printed chart and buil
 ## Taking photos
 
 - Take several photos of each step, so that the median means something: test plans take 5 in
-  each of 2 rounds. This is a guideline. One photo is still measured and shown, marked (?).
+  1 round. For more, use 5 in 2 rounds, or 3 in 2 rounds. This is a guideline. One photo is still measured and shown, marked (?).
 - Do not keep only the sharpest photo. Set aside only faulty ones: blurred, wrong zoom, or
   something in the way.
 - Prefer a test plan: copy `examples/plan.toml`, and run `shoot` with `--camera` for one
@@ -28,6 +28,9 @@ description: Runs lab-style camera tests from photos of a printed chart and buil
   same by hand: longest zoom first, one photo, `realdetail setup`, and then go wider.
 - `shoot` removes its own photos from a phone at the end, after checking the copies. Never
   delete photos in another way, and do not edit `copied-from-phone.jsonl`.
+- On a phone with `screen` in the plan, `shoot` guides the person itself, by voice. Do not add your
+  own instructions or scripts beside it. Afterwards, look at all photos: the quick check sees only
+  the middle sheet.
 - After a test, read `setup.md` (`measure` writes it, `setup` alone is quicker), tell the person
   what may have been wrong, and use its table to repeat a test.
 - Take RAW, which shows lens and sensor, and HEIF or JPEG, which shows everything the

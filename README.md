@@ -96,6 +96,19 @@ steadier. For cameras used by hand it takes the first photo that you copied, and
 
 Every round then goes from the longest zoom to the widest, whatever the order in the plan.
 
+**On a phone, with `screen` in the plan,** it goes further, in three parts:
+
+1. *Calibration.* At the longest zoom it takes real photos, and says (aloud on a Mac, with `voice`)
+   the angle, distance and light, and what to move. It zooms out if the disc is not in view, and in
+   again once it is. These photos are deleted again.
+2. *Check.* The one photo described above.
+3. *Capture.* All photos in one go: it focuses on the disc once for each zoom, and copies and checks
+   only afterwards. Bad photos are taken again. If the phone skipped its processing because the
+   photos came too fast, the next ones are taken more slowly.
+
+The quick check looks only around the middle sheet, so that moving shadows do not spoil a photo. It
+does not notice a person in front of a corner sheet: look at the photos before you use the corners.
+
 **After: nothing left on the camera.** A Sony saves these photos only on the computer. From a
 phone, the photos of the test are removed once the whole plan is done. A photo goes only if all of
 this holds, and otherwise stays, with the reason:

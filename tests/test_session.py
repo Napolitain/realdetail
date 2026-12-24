@@ -87,7 +87,8 @@ def test_bad_photos_are_taken_again_and_kept_aside(tmp_path: Path, views: dict[i
     def spoil(number: int, light: Floats) -> Floats:
         if number == 3:
             light = light.copy()
-            light[-400:, -400:] = 0.01  # Somebody walks in.
+            down, across = light.shape[0] // 2, light.shape[1] // 2
+            light[down + 100 :, across - 300 : across + 300] = 0.01  # Somebody stands before the middle sheet.
         return np.full_like(light, 0.4) if number == 5 else light
 
     test, said = plan(tmp_path), []
@@ -157,6 +158,7 @@ class Android:
 
     def __init__(self, front: str = "camera.app", ends: tuple[str, ...] = ("jpg",)) -> None:
         self.front, self.ends, self.taps, self.now, self.broken = front, ends, [], 1_798_000_000, False
+        self.looks, self.finished = 0, 0
         self.files = {"/sdcard/DCIM/old.jpg": (b"holiday", 1_700_000_000)}
 
     def __call__(self, *words: str, seconds: float = 0) -> str:
@@ -181,7 +183,11 @@ class Android:
 
     def shell(self, command: str) -> str:
         match shlex.split(command):
-            case ["find", "/sdcard/DCIM", "-type", "f", "-exec", "stat", *_]:
+            case ["find", "/sdcard/DCIM", "-type", "f", "-not", "-path", "*/.*", "-exec", "stat", *_]:
+                self.looks += 1
+                if self.looks == self.finished:  # the quick first version is replaced
+                    newest = max(self.files, key=lambda path: self.files[path][1])
+                    self.files[newest] = (b"finished", self.files[newest][1])
                 return "".join(f"{len(data)} {time} {path}\n" for path, (data, time) in self.files.items())
             case ["date", "+%s %z"]:
                 return f"{self.now} +0100\n"
@@ -232,6 +238,13 @@ def test_phone_keeps_its_photos_if_the_plan_says_so(tmp_path: Path) -> None:
     phone.shoot(tmp_path)
     phone.finish(lambda _: None)
     assert len(android.files) == 2
+
+
+def test_phone_waits_for_the_finished_version_of_a_photo(tmp_path: Path) -> None:
+    android = Android()
+    android.finished = 5  # the size stayed the same for a while before
+    [file] = session.Phone(plan(tmp_path).cameras[0], tmp_path, android).shoot(tmp_path)
+    assert file.read_bytes() == b"finished"
 
 
 def test_broken_copy_is_noticed_at_once(tmp_path: Path) -> None:
