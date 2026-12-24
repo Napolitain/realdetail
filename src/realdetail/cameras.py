@@ -3,8 +3,8 @@
 FOLDER/names.json may describe the cameras, in the order of their colours:
 {"folder of a camera": {"name": "...", "lenses": [24, 85], "changes lenses": true}}
 `lenses` are the real focal lengths of a phone, whose other photos are cropped, or "zoom" for a
-camera with one real lens. A camera that "changes lenses" gets one line for each lens that its
-files name. Cameras without photos are listed as still to come. FOLDER/notes.md may hold
+camera with one real lens. On a camera that "changes lenses", each lens that its
+files name is measured on its own, and chosen from a menu on the page. Cameras without photos are listed as still to come. FOLDER/notes.md may hold
 remarks, one on each line starting with "- ". FOLDER/light.json may give the light on the wall in
 lux, for everything or for some folders: {"": 80, "a camera/jpeg-outside": 20000}.
 
