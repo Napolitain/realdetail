@@ -24,6 +24,7 @@ Needs [uv](https://docs.astral.sh/uv/).
 ```sh
 uv sync
 uv run realdetail charts charts          # PDF files to print
+uv run realdetail shoot plan.toml        # take and check the photos of a test plan
 uv run realdetail measure FOLDER         # measure photos, write FOLDER/report.html
 uv run realdetail site FOLDER site       # the public website, without private data
 ```
@@ -58,6 +59,24 @@ the board from the shape of the chart. For results that compare with those of th
 - Hold it still and flat: wind blurs photos, and a bent board looks like lens distortion.
 - Lower the exposure until white paper is not clipped. Start at -1 EV.
 - Compare centre values with the wall chart. Its corners are further from the middle.
+
+## Reproducible results
+
+Phones choose their own processing, so one photo proves little. A test plan, described in
+[examples/plan.toml](examples/plan.toml), makes sessions comparable:
+
+- A reference camera with fixed settings is checked first: light within 5%, distance within
+  1%, tilt within 1 degree and real detail within 3% of the first session. Otherwise nothing
+  starts. Run it again at the end to notice light that drifted.
+- Each photo is checked at once: chart found, right zoom, not blurred, nothing new in the
+  view. A bad one is set aside and taken again.
+- All steps are photographed, and then all of them again. The report shows the lowest and
+  highest real detail, and calls a step unstable if the rounds differ by over 5%.
+- A plan can be stopped at any time. Starting it again takes only what is missing.
+
+Keep the printed sheets, mark the place of the tripod, use the same lamps, and block
+daylight. Do not put a step right where a phone changes its processing, such as 1.5x on the
+Samsung S26 Ultra: test on both sides of it.
 
 ## Limits
 
@@ -98,6 +117,7 @@ src/realdetail/sharpness.py  slanted edges
 src/realdetail/quality.py    texture, real detail and noise
 src/realdetail/faults.py     bending, dark corners, colour fringes
 src/realdetail/photos.py     all values of one photo
+src/realdetail/session.py    test plans: taking and checking photos
 src/realdetail/cameras.py    groups photos and writes the report
 src/realdetail/page.html     the page, one file without other libraries
 src/realdetail/site.py       the public website

@@ -1,0 +1,39 @@
+# A test plan. Run it with: uv run realdetail shoot plan.toml --camera my-phone
+# It can be stopped and started again: only missing photos are taken.
+
+folder = "~/Pictures/my-camera-test"
+photos = 5       # for each step and round
+rounds = 2       # all steps, then all again: shows whether a camera changes its mind
+distance = 2210  # mm from the lens to the wall
+paper = "a4"
+
+# The reference camera checks that light, distance and sharpness are as in the first
+# session. Run it first, and again at the end. Its settings must never change.
+[[camera]]
+name = "Sony A7R V"
+folder = "sony-a7r5"
+series = "raw"
+how = "sony"     # through cdb, which puts the settings back
+reference = true
+settings = ["mode=manual", "shutter-speed=1/100", "aperture=2.8", "iso=640", "file-format=raw"]
+steps = [{ zoom = 35 }]
+
+[[camera]]
+name = "My phone"
+folder = "my-phone"
+series = "heif"
+how = "phone"    # through adb
+app = "com.sec.android.app.camera"  # nothing is tapped unless this app is in front
+shutter = [2594, 720]               # leave out to use the volume key
+# Choose zooms on both sides of a place where the processing changes, not on it.
+steps = [
+    { zoom = 23, taps = [[2300, 899]] },
+    { zoom = 46, taps = [[2300, 780]] },
+]
+
+[[camera]]
+name = "Another camera"
+folder = "another"
+series = "jpeg"
+how = "hand"     # you take the photos and copy them into the folders it names
+steps = [{ zoom = 28 }]

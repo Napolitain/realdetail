@@ -163,6 +163,7 @@ const look=(cam,kind,mm,hand)=>{const r=hand??source(cam,kind,mm);return r&&(!ha
 const now=()=>cams.map(c=>{const id=state.own[c.id+state.kind];return{...c,...look(c.id,state.kind,state.mm,id==null?null:D.rows[id])}}).filter(c=>c.r);
 const how=c=>c.pair?`real zoom, estimated from ${c.pair.join(' and ')} mm`:c.k<1?`cropped from ${c.r.focal} mm`:c.r.focal>state.mm*NEAR?`${c.r.focal} mm, closest photo`:own(c.r)?`${c.r.focal} mm, real lens`:`${c.r.focal} mm, zoomed by the camera`;
 const lit=r=>r.lux?`~${num(r.lux)} lux`:'';
+const range=(r,k)=>r.range&&r.photos>1?`${num(r.range[0]*k)} to ${num(r.range[1]*k)} in ${r.photos} photos${r.unstable?', unstable: the rounds differ':''}`:'';
 const what=r=>[format(r),series(r).replace(/\d+mp/,''),`${r.megapixels}\u00a0MP`].filter(Boolean).join(', ')+(r.doubt?' (?)':'');
 const tip=$('tip');
 const say=(e,title,lines)=>{tip.replaceChildren(el('b',{},title),...lines.map(([c,v,n])=>el('div',{},c?el('s',{style:`--c:${c}`}):null,el('strong',{},v),n)));tip.hidden=false;
@@ -182,7 +183,7 @@ function hero(){
   menu.value=state.own[c.id+state.kind]??'';menu.addEventListener('change',()=>{const k=c.id+state.kind;if(menu.value==='')delete state.own[k];else{state.own[k]=+menu.value;state.mm=D.rows[+menu.value].focal}draw();$('photo-'+c.id)?.focus()});
   const bars=el('div',{},el('div',{class:'track'},el('i',{style:w(v.real)}),el('strong',{},v.real==null?'chart too small to measure':num(v.real))),el('div',{class:'track thin'},el('i',{style:w(v.centre)}),num(v.centre)+more(c.r,'centre')));
   hover(bars,c.name+', '+how(c)+(c.r.lens&&!c.glass?`. ${c.r.lens}`:''),[[c.c,num(v.real),'real detail'],['',num(v.centre)+more(c.r,'centre'),'edge sharpness'],['',num(v.texture)+more(c.r,'texture'),'texture'],['',num(v.kept)+'%','of texture kept']]);
-  return el('div',{class:'row',style:`--c:${c.c}`},el('div',{},el('b',{},c.name),c.glass&&!many(c.name)?el('small',{style:'display:block'},c.glass):'',el('small',{},how(c)),menu),bars)}));
+  return el('div',{class:'row',style:`--c:${c.c}`},el('div',{},el('b',{},c.name),c.glass&&!many(c.name)?el('small',{style:'display:block'},c.glass):'',el('small',{},how(c)),!c.pair&&range(c.r,c.k)?el('small',{style:'display:block'},range(c.r,c.k)):'',menu),bars)}));
  const gone=cams.filter(c=>!D.rows.some(r=>r.cam===c.id)).map(c=>c.name),not=cams.filter(c=>!gone.includes(c.name)&&!list.some(l=>l.id===c.id)).map(c=>c.name);
  $('missing').textContent=[not.length&&`No ${state.kind==='RAW'?'RAW files':'finished photos'} from: ${not.join(', ')}.`,gone.length&&`Still to come: ${gone.join(', ')}.`].filter(Boolean).join(' ');
 }

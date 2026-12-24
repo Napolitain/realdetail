@@ -5,10 +5,14 @@ description: Runs lab-style camera tests from photos of a printed chart and buil
 
 # realdetail
 
-`uv run realdetail charts|measure|site`; the README describes the steps and the folders.
+`uv run realdetail charts|shoot|measure|site`; the README describes the steps and the folders.
 
 ## Taking photos
 
+- Prefer a test plan: copy `examples/plan.toml`, and run `shoot` with `--camera` for one
+  camera at a time. Find the places to tap from a screenshot, and try each step once.
+- Start and end every session with the reference camera. If it reports a difference, fix the
+  setup. Never delete `reference.json` to get past it; ask the person.
 - One step per message, in short plain words. Do not make people wait: take the photos
   first, and process them later.
 - Before each camera, take one photo and check it: chart found, sharp, straight, nobody in

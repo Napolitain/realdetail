@@ -16,6 +16,7 @@ import functools
 import hashlib
 import json
 import pickle
+import re
 from collections import defaultdict
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
@@ -26,12 +27,14 @@ from realdetail import chart, page, photos, sharpness
 from realdetail.photos import COLUMNS, CURVES, FINISHED, LINES, RAW, REAL, SMALL, VALUES
 from realdetail.raw import exif
 
+ROUND = re.compile(r"\d.*|round-\d+")  # folders that say when or at what zoom a photo was taken, not how
+STABLE = 0.05  # rounds of a test may differ this much
 DIAGONAL = 43.27  # mm, of the full-frame sensor that "35 mm equivalent" refers to
 
 
 def series(path, folder):
     """Folders between the camera and the photo, such as jpeg-pro-mode, without numbers."""
-    return " ".join(part for part in path.relative_to(folder).parts[1:-1] if not part[0].isdigit())
+    return " ".join(part for part in path.relative_to(folder).parts[1:-1] if not ROUND.fullmatch(part))
 
 
 def lens(path):
@@ -93,7 +96,13 @@ def grouped(results, distance):
     return groups
 
 
-NOT_MEASURING = ("__init__.py", "cameras.py", "main.py", "site.py")  # changes to these keep the remembered results
+NOT_MEASURING = (
+    "__init__.py",
+    "cameras.py",
+    "main.py",
+    "session.py",
+    "site.py",
+)  # changes to these keep the remembered results
 
 
 def known(job, *paths):
@@ -178,6 +187,17 @@ def report(folder, distance):
     return text
 
 
+def unstable(items, score):
+    """Whether the rounds of a test differ by more than STABLE: the camera changes its mind."""
+    rounds = defaultdict(list)
+    for item in items:
+        number = next((part for part in item["path"].parts if part.startswith("round-")), "")
+        if item["values"].get(score):
+            rounds[number].append(item["values"][score])
+    typical = [float(np.median(values)) for values in rounds.values()]
+    return len(typical) > 1 and max(typical) / min(typical) - 1 > STABLE
+
+
 def row(key, items, grain):
     cam, kind, megapixels, focal, series_name = key
     values = {}
@@ -187,7 +207,7 @@ def row(key, items, grain):
         values[name] = float(np.median(known)) if len(known) * 2 > len(items) else None
     values |= {name: grain[name] if grain else None for name in ("grain", "blotches", "colour noise")}
     # Small sheets, as in ultra-wide photos, give only real detail.
-    score = "centre" if all("centre" in item["values"] for item in items if item["values"]) else "real"
+    score = "real" if all(item["values"].get("real") for item in items if item["values"]) else "centre"
     scores = [item["values"][score] for item in items if item["values"].get(score)] or [1.0]
     typical = min(items, key=lambda item: abs((item["values"].get(score) or 0) - np.median(scores)))
     curves = [item["curves"] for item in items if item.get("curves")]
@@ -203,6 +223,8 @@ def row(key, items, grain):
         "focal": round(focal),
         "photos": len(items),
         "spread": round(100 * (max(scores) / min(scores) - 1), 1),
+        "range": [min(scores), max(scores)] if score == "real" else None,
+        "unstable": unstable(items, score),
         "scale": round(float(np.median([item["scale"] for item in items])), 2),
         "smoothed": bool(grain and grain["smoothed"]),
         "crop": typical["crop"],
@@ -235,7 +257,7 @@ def cell(r, name):
 
 
 def doubtful(r):
-    return r["scale"] < SMALL or r["photos"] < 2 or r["spread"] > 15
+    return r["scale"] < SMALL or r["photos"] < 2 or r["spread"] > 15 or r["unstable"]
 
 
 def label(r):
