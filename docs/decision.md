@@ -27,7 +27,7 @@ and are the owner's to correct.
 | 2026-12-24 | The median lux of a session decides its group, not a typed value. | There is no light meter yet. | Not stated |
 | 2026-12-24 | Identify sessions: from when a device is put in place. | Within one, angle and distance should hardly change, except a little on a Sony, whose zoom is turned by hand. | Not stated |
 | 2026-12-24 | The check stops if the camera stands beside, above or below the disc, even if it is parallel to the wall. | It should be parallel to the chart and right in front of its disc. | Not stated |
-| 2026-12-24 | Before each series, take one temporary photo, announce distance, angle and light, and delete it. | To know whether they are right before shooting. | High |
+| 2026-12-24 | Before each series, take one temporary photo for calibration, announce distance, angle, tilt, and light, and delete it. | To know whether they are right before shooting. | High |
 | 2026-12-24 | Always go from the longest zoom to the widest, on all devices, and check the setup at the longest. | It is easiest there to estimate angle, distance and the rest. | Medium to high: "i think always" |
 | 2026-12-24 | Use the best settings each camera has: HEIF if possible, 10 bits, and RAW. The plan checks it. | Reason not given. | High: "must ensure" |
 | 2026-12-24 | After a test, remove its photos from the phone, but only those known to be on the computer: same hash, fitting time and time zone, and shot number. | Reason not given. | High: "must remove" |
@@ -38,6 +38,9 @@ and are the owner's to correct.
 | 2026-12-24 | A rough estimate of the light is enough, such as 80 lux for anything from 50 to 125. | 5, 100 and 1,000 lux are different tests. 50 and 125 are nearly the same one. | High |
 | 2026-12-24 | Take photos from a test plan file: checked at once, repeated if bad, and resumable. | Results have to be reproducible. The same phone gave different values in two sessions. | Medium: not used with a real camera yet |
 | 2026-12-24 | Prefer the A4 chart. US Letter, A3 and grey steps are alternatives. | A4 is the easiest to reproduce. | Medium |
+| 2026-12-24 | We must focus before each photo. This step should be fast. | If focusing has a mistake, multiple shots with focus each time will help find the median best. | High |
+| 2026-12-24 | Calibration must always be done, and done again, until it fits the requirement. The loop is, calibration -> control (loop until OK), then shoot | Starting calibration must always finish, fairly fast to a good point. | Medium |
+| 2026-12-24 | Whenever we see a new phone, new camera, requiring new automation in harness, we may save the complete automated script then. Ideally, AI agent should discover the automation and then write a script fully aligned with the phone controls and allow hyper accurate reproduction | User must be able eventually to just run a script to capture | High |
 
 ## Website
 
