@@ -7,7 +7,7 @@ import pytest
 from PIL import Image
 
 from realdetail import cameras, main, session
-from realdetail.shapes import Floats, Look, Taken
+from realdetail.shapes import Floats, Look, Pictured, Taken
 from tests.made_up import Camera
 
 PLAN = """
@@ -218,3 +218,10 @@ def test_rounds_that_differ_are_unstable() -> None:
     assert not cameras.unstable([item(1, 1000), item(1, 1200), item(2, 1100)], "real")
     assert cameras.unstable([item(1, 1430), item(2, 2250)], "real")
     assert not cameras.unstable([item(1, 1430), item(1, 2250)], "real")
+
+
+def test_corner_close_ups_need_measured_corners() -> None:
+    missed: Pictured = {"path": Path("a"), "corners": ["the room"] * 4, "values": {"real": 1.0}}
+    found: Pictured = {"path": Path("b"), "corners": ["the chart"] * 4, "values": {"corners": 2000.0}}
+    assert cameras.corner_views([missed]) is None
+    assert cameras.corner_views([missed, found]) == ["the chart"] * 4

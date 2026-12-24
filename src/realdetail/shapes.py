@@ -87,7 +87,13 @@ class Taken(TypedDict):
     values: Values
 
 
-class Measured(Taken):
+class Pictured(Taken):
+    """A photo with close-ups of the places of the four outer sheets."""
+
+    corners: NotRequired[list[str]]
+
+
+class Measured(Pictured):
     """Everything that one photo shows. With a `problem`, there are no values."""
 
     kind: str
@@ -98,7 +104,6 @@ class Measured(Taken):
     seen: float
     lines: int
     curves: NotRequired[dict[str, Floats]]
-    corners: NotRequired[list[str]]
     hung: NotRequired[str]
     problem: NotRequired[str]
 

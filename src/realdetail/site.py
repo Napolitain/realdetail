@@ -29,6 +29,9 @@ SEEN, SEEN_BOARD = (
     for across, down in (chart.SPAN, chart.BOARD_SPAN)
 )
 LARGEST = 25 * 2**20  # bytes in one file that Cloudflare Pages accepts
+OUTSIDE = re.compile(r'<link rel="stylesheet" href="https://fonts[^>]*>')
+FONT = """@font-face{font-family:Archivo;font-weight:400 800;font-stretch:75% 125%;font-display:swap;
+src:url(font/archivo.woff2) format("woff2")}"""
 DATA = re.compile(r"const D=(\{.*\});$", re.MULTILINE)
 
 
@@ -96,10 +99,15 @@ def build(folder: Path, out: Path) -> dict[str, int]:
         shutil.rmtree(out)
     (out / "pictures").mkdir(parents=True)
     (out / ".realdetail-site").touch()
+    (out / ".assetsignore").write_text(".realdetail-site\n.assetsignore\n")
+    (out / "_headers").write_text(HEADERS)
     page: dict[str, object] = {name: data[name] for name in ("cameras", "grid", "notes", "titles")}
     page["problems"] = [f"{len(data['problems'])} photos"] if data["problems"] else []
     page["rows"] = [public(row, out / "pictures") for row in data["rows"]]
     page["printed"] = save(picture(data["printed"]), out / "pictures")
+    # Visitors load nothing from other servers, which would see their addresses.
+    shutil.copytree(Path(__file__).with_name("font"), out / "font")
+    template = OUTSIDE.sub(f"<style>{FONT}</style>", template)
     text = json.dumps(page, ensure_ascii=False).replace("<", "\\u003c")
     (out / "index.html").write_text(template.replace("/*DATA*/null", text))
     chart.write_all(out / "charts")
@@ -107,11 +115,20 @@ def build(folder: Path, out: Path) -> dict[str, int]:
     return {str(file.relative_to(out)): file.stat().st_size for file in out.rglob("*") if file.is_file()}
 
 
+HEADERS = """/*
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: no-referrer
+  Content-Security-Policy: default-src 'none'; img-src 'self'; font-src 'self'; script-src 'unsafe-inline'; \
+style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+/pictures/*
+  Cache-Control: public, max-age=31536000, immutable
+"""
 PRIVATE = {
     "a file name of a photo": re.compile(r"(IMG_|DSC|PXL_)\d|\d{8}_\d{6}"),
     "a folder of a computer": re.compile(r"/(Users|home)/\w"),
     "an email address": re.compile(r"\b[\w.]+@[\w-]+\.[a-z]{2,}"),
     "a tailnet address": re.compile(r"\.ts\.net"),
+    "something loaded from another server": re.compile(r"""(?:src|href)=["']?https?://|url\(["']?https?://"""),
 }
 
 

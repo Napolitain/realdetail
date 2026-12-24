@@ -28,7 +28,21 @@ import numpy as np
 from realdetail import chart, page, photos, sharpness
 from realdetail.photos import COLUMNS, CURVES, FINISHED, LINES, RAW, REAL, SMALL, VALUES
 from realdetail.raw import exif, number
-from realdetail.shapes import Item, Known, Line, Measured, Noise, Report, Row, Scored, Shot, Taken, Unmeasured, Values
+from realdetail.shapes import (
+    Item,
+    Known,
+    Line,
+    Measured,
+    Noise,
+    Pictured,
+    Report,
+    Row,
+    Scored,
+    Shot,
+    Taken,
+    Unmeasured,
+    Values,
+)
 
 ROUND = re.compile(r"\d.*|round-\d+")  # folders that say when or at what zoom a photo was taken, not how
 STABLE = 0.05  # rounds of a test may differ this much
@@ -243,6 +257,14 @@ def failed(result: Measured | Unmeasured, folder: Path) -> Failure | None:
     return Failure(path.relative_to(folder).parts[0], path, problem) if problem is not None else None
 
 
+def corner_views(items: Sequence[Pictured]) -> list[str] | None:
+    """Close-ups of the outer sheets, only from a photo where all four were found.
+
+    Elsewhere the calculated places miss the sheets, and show the wall or things in the room.
+    """
+    return next((item["corners"] for item in items if "corners" in item and "corners" in item["values"]), None)
+
+
 def row(key: Key, items: list[Item], grain: Noise | None) -> Row:
     cam, kind, megapixels, focal, series_name = key
     values: Values = {}
@@ -275,7 +297,7 @@ def row(key: Key, items: list[Item], grain: Noise | None) -> Row:
         "scale": round(float(np.median([item["scale"] for item in items])), 2),
         "smoothed": bool(grain and grain["smoothed"]),
         "crop": typical["crop"],
-        "corners": typical.get("corners") or next((i["corners"] for i in items if "corners" in i), None),
+        "corners": corner_views([typical, *items]),
         "shot": typical["shot"],
         "lux": typical["lux"],
         "view": typical["view"],

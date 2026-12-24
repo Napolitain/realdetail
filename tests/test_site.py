@@ -19,7 +19,10 @@ def test_pictures_are_cut_to_the_chart(limit: tuple[float, float]) -> None:
     assert place == [-limit[0], -limit[1], 2 * limit[0], 2 * limit[1]]
 
 
-@pytest.mark.parametrize("text", ["IMG_20261223_1", "DSC08945", "/Users/someone", "a@b.org", "host.name.ts.net"])
+@pytest.mark.parametrize(
+    "text",
+    ["IMG_20261223_1", "DSC08945", "/Users/someone", "a@b.org", "host.name.ts.net", '<img src="https://a.org/b">'],
+)
 def test_private_text_stops_the_site(tmp_path: Path, text: str) -> None:
     (tmp_path / "index.html").write_text(f"<p>{text}</p>")
     with pytest.raises(site.Unsafe):
@@ -53,6 +56,8 @@ def test_site_holds_no_private_data(tmp_path: Path, monkeypatch: pytest.MonkeyPa
     data = json.loads(site.DATA.findall(page)[0])
     assert data["problems"] == ["1 photos"]
     assert "20261223" not in page
+    assert "fonts.googleapis" not in page
+    assert (tmp_path / "site" / "font" / "archivo.woff2").exists()
     assert len([name for name in sizes if name.endswith(".webp")]) >= 3
     assert all((tmp_path / "site" / row["view"]["whole"]).exists() for row in data["rows"])
     # Building it again replaces the site.

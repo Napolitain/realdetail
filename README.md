@@ -92,6 +92,16 @@ Samsung S26 Ultra: test on both sides of it.
 only named values, cuts pictures to the chart, saves them again without any information about
 place, date or device, and stops if it finds a file name, a folder or an address.
 
+## Website
+
+The public site is a Cloudflare Worker that only serves files. It is published by hand, so
+that its pictures are looked at first and never pass through this repository:
+
+```sh
+uv run realdetail site FOLDER site       # build and check it
+wrangler deploy                          # publish it, only after looking at it
+```
+
 ## With cdb
 
 [cdb](https://github.com/Napolitain/cdb), a submodule in `cdb/`, controls Sony cameras over
