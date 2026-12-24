@@ -10,14 +10,12 @@ the light on the wall in lux, for everything or for some folders: {"": 80, "a
 camera/jpeg-outside": 20000}. The name of a group instead of a number, such as "50-150 lux", decides
 the group of light, whatever the photos say.
 
-Changing this file keeps the remembered measurements, because photos.py does the measuring.
+Changing this file keeps the remembered measurements, because photos.py does the measuring and does not import it.
 """
 
 import csv
 import functools
-import hashlib
 import json
-import pickle
 import re
 from collections import defaultdict
 from collections.abc import Callable, Iterator, Mapping, Sequence
@@ -31,8 +29,8 @@ from realdetail import chart, page, photos, sharpness
 from realdetail.fair import ALIKE, Placement, best, error
 from realdetail.fair import typical as typical_error
 from realdetail.photos import COLUMNS, CURVES, FINISHED, LINES, RAW, REAL, SMALL, VALUES
-from realdetail.raw import number
-from realdetail.raw import tags as tags_of
+from realdetail.raw import lens
+from realdetail.remember import known
 from realdetail.shapes import (
     Item,
     Known,
@@ -78,27 +76,6 @@ def series(path: Path, folder: Path) -> str:
     return " ".join(part for part in path.relative_to(folder).parts[1:-1] if not ROUND.fullmatch(part))
 
 
-def lens(path: Path) -> tuple[float, str, list[float], Shot]:
-    """What the file says: equivalent focal length or 0, name and zoom range of the lens, and the exposure."""
-    try:
-        tags = tags_of(path)
-        found = tags.get(41989)
-        limits = tags.get(42034) or ()
-        if not isinstance(limits, tuple):
-            raise TypeError("the zoom range of a lens must be several numbers")
-        reach = [round(number(mm), 1) for mm in limits[:2]]
-        name = str(tags.get(42036) or "").strip("\0 ")
-        speed = tags.get(34855)
-        shot: Shot = {
-            "seconds": number(tags.get(33434)),
-            "aperture": round(number(tags.get(33437)), 1),
-            "iso": int(number(speed[0] if isinstance(speed, tuple) else speed)),
-        }
-        return number(found[0] if isinstance(found, tuple) else found), name, reach, shot
-    except OSError, SyntaxError, TypeError, ValueError, ZeroDivisionError:
-        return 0.0, "", [], {"seconds": 0, "aperture": 0, "iso": 0}
-
-
 def focal_length(written: float, seen: float, lenses: Sequence[float] = ()) -> float:
     """What the file says if the photo agrees; some files leave out the camera's own zoom.
 
@@ -139,42 +116,6 @@ def grouped(results: list[Item], distance: float) -> dict[Key, list[Item]]:
             new = Key(item["cam"], item["kind"], round(item["megapixels"]), focal, item["series"], item["place"].group)
             groups[new].append(item)
     return groups
-
-
-NOT_MEASURING = (
-    "__init__.py",
-    "aim.py",
-    "burst.py",
-    "cameras.py",
-    "check.py",
-    "conditions.py",
-    "fair.py",
-    "light.py",
-    "main.py",
-    "session.py",
-    "sessions.py",
-    "settings.py",
-    "site.py",
-    "teardown.py",
-)  # changes to these keep the remembered results
-
-
-def known[T](name: str, job: Callable[..., T], *paths: Path) -> T:
-    """The result of `job` on these photos, kept beside them until a photo or this program changes."""
-    code = [p for p in sorted(Path(__file__).parent.glob("*.py")) if p.name not in NOT_MEASURING]
-    program = hashlib.sha256(b"".join(p.read_bytes() for p in code))
-    for path in paths:
-        about = path.stat()
-        program.update(f"{path} {about.st_size} {about.st_mtime_ns} ".encode())
-    kept = paths[0].parent / ".measured" / f"{name}-{program.hexdigest()[:24]}"
-    if kept.exists():
-        return cast("T", pickle.loads(kept.read_bytes()))
-    result = job(*paths)
-    kept.parent.mkdir(exist_ok=True)
-    part = kept.with_suffix(".part")
-    part.write_bytes(pickle.dumps(result))
-    part.replace(kept)
-    return result
 
 
 def workers(files: list[Path]) -> int:

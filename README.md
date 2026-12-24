@@ -172,6 +172,14 @@ daylight. Do not put a step right where a phone changes its processing, such as 
 Samsung S26 Ultra: test on both sides of it.
 
 ## Limits
+## Remembered values
+
+Measuring a large test takes many minutes, so `measure` keeps the values of each photo in `.measured`
+beside it. They are used again only if the photo is the same in every byte, and so are the measuring code
+and the versions of Python and the libraries. Which code counts is read from the imports, not from a list
+that somebody has to keep. About 1 in 100 remembered values is measured again in each run, and if one
+differs, everything stops. Deleting `.measured` is safe: it holds nothing else.
+
 
 - Print quality counts: use a laser printer or the best setting.
 - Finished photos (JPEG, HEIF) have unknown contrast curves, so their edge sharpness is less
@@ -234,6 +242,8 @@ src/realdetail/fair.py       which photos count, by angle and distance
 src/realdetail/sessions.py   when a camera was moved
 src/realdetail/conditions.py the setup of a whole test, and what may have been wrong
 src/realdetail/cameras.py    groups photos and writes the report
+src/realdetail/remember.py   keeps measured values, until anything that decides them changes
+src/realdetail/changes.py    what differs between two measurements of one test
 src/realdetail/page.html     the page, one file without other libraries
 src/realdetail/site.py       the public website
 ```

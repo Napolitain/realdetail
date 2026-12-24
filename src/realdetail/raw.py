@@ -8,7 +8,7 @@ import numpy as np
 from numpy.typing import NDArray
 from PIL.TiffImagePlugin import ImageFileDirectory_v2
 
-from realdetail.shapes import Floats
+from realdetail.shapes import Floats, Shot
 
 
 class Unreadable(Exception):
@@ -131,3 +131,24 @@ def load(path: Path) -> Floats:
     except rawpy.LibRawError as problem:
         raise Unreadable(f"cannot read {Path(path).name}: {problem}") from None
     return frame
+
+
+def lens(path: Path) -> tuple[float, str, list[float], Shot]:
+    """What the file says: equivalent focal length or 0, name and zoom range of the lens, and the exposure."""
+    try:
+        found_tags = tags(path)
+        found = found_tags.get(41989)
+        limits = found_tags.get(42034) or ()
+        if not isinstance(limits, tuple):
+            raise TypeError("the zoom range of a lens must be several numbers")
+        reach = [round(number(mm), 1) for mm in limits[:2]]
+        name = str(found_tags.get(42036) or "").strip("\0 ")
+        speed = found_tags.get(34855)
+        shot: Shot = {
+            "seconds": number(found_tags.get(33434)),
+            "aperture": round(number(found_tags.get(33437)), 1),
+            "iso": int(number(speed[0] if isinstance(speed, tuple) else speed)),
+        }
+        return number(found[0] if isinstance(found, tuple) else found), name, reach, shot
+    except OSError, SyntaxError, TypeError, ValueError, ZeroDivisionError:
+        return 0.0, "", [], {"seconds": 0, "aperture": 0, "iso": 0}

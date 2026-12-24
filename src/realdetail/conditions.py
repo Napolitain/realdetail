@@ -29,10 +29,11 @@ from typing import cast
 import numpy as np
 
 from realdetail import chart, light, sessions, settings
-from realdetail.cameras import DIAGONAL, known, known_cameras, lux_of, series, typed_light, workers
+from realdetail.cameras import DIAGONAL, known_cameras, lux_of, series, typed_light, workers
 from realdetail.fair import ANGLED, AWAY, Placement
 from realdetail.light import CLIPPED, lux, middle
 from realdetail.photos import FINISHED, RAW
+from realdetail.remember import known
 from realdetail.shapes import Point
 from realdetail.stance import Seen, look
 

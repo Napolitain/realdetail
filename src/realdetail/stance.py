@@ -10,9 +10,8 @@ from typing import NamedTuple
 import numpy as np
 
 from realdetail import chart, faults, photos, settings, sharpness
-from realdetail.cameras import lens
 from realdetail.photos import RAW
-from realdetail.raw import tags
+from realdetail.raw import lens, tags
 from realdetail.shapes import Floats, Found, Point, Shot
 from realdetail.sheet import Stand, outer, stand
 
