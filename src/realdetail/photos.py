@@ -132,9 +132,10 @@ def texture(raw: Floats, found: Found) -> tuple[Floats, Floats] | None:
             if part.shape != (block, block) or min(column, row) < 0:
                 continue
             across, below = column + (block - 1) / 2 + columns - x, row + (block - 1) / 2 + rows - y
-            truth = matched(part, printed, across / scale, below / scale, along, scale)
-            if truth is None:
+            fit = matched(part, printed, across / scale, below / scale, along, scale)
+            if fit is None:
                 continue
+            truth = fit[0]
             one = np.fft.fft2((part / part.mean() - 1) * window)
             two = np.fft.fft2((truth / truth.mean() - 1) * window)
             cross += one * np.conj(two)
@@ -144,8 +145,11 @@ def texture(raw: Floats, found: Found) -> tuple[Floats, Floats] | None:
     return None if blocks < 6 else quality.texture_curves(cross, plain, own, whole is None)
 
 
-def matched(part: Floats, printed: Floats, across: Floats, below: Floats, along: Floats, scale: float) -> Floats | None:
-    """The drawing as it lies under one piece of the photo, or None if it does not fit."""
+def matched(
+    part: Floats, printed: Floats, across: Floats, below: Floats, along: Floats, scale: float
+) -> tuple[Floats, Floats] | None:
+    """The drawing as it lies under one piece of the photo, and how many pixels it was moved to the
+    right and down to fit, or None if it does not fit."""
     place = np.stack(
         [
             (below * along[0] - across * along[1] + chart.SHEET[1] / 2) * 6 - 0.5,
@@ -153,7 +157,9 @@ def matched(part: Floats, printed: Floats, across: Floats, below: Floats, along:
         ]
     )
 
-    def moved(step: Floats | tuple[int, int]) -> Floats:
+    total = np.zeros(2)
+
+    def moved(step: Floats) -> Floats:
         change = np.array([step[1] * along[0] - step[0] * along[1], step[0] * along[0] + step[1] * along[1]])
         return place + change[:, None, None] * 6 / scale
 
@@ -167,7 +173,8 @@ def matched(part: Floats, printed: Floats, across: Floats, below: Floats, along:
     fit = np.fft.ifft2(np.conj(one) * two).real
     row, column = np.unravel_index(fit.argmax(), fit.shape)
     half = len(part) // 2
-    place = moved((int((column + half) % len(part) - half), int((row + half) % len(part) - half)))
+    total += np.array([(column + half) % len(part) - half, (row + half) % len(part) - half])
+    place = moved(total)
     try:
         for _ in range(4):
             truth = drawn()
@@ -175,11 +182,12 @@ def matched(part: Floats, printed: Floats, across: Floats, below: Floats, along:
             if not np.hypot(*step) < 4:
                 return None
             place = moved(step)
+            total += step
     except np.linalg.LinAlgError:
         return None
     truth = drawn()
     alike = np.corrcoef(ndimage.gaussian_filter(part, 1.5).ravel(), ndimage.gaussian_filter(truth, 1.5).ravel())[0, 1]
-    return truth if alike > 0.8 else None
+    return (truth, total) if alike > 0.8 else None
 
 
 def filled_green(raw: Floats) -> Floats:
@@ -325,8 +333,8 @@ def complete(raw: Floats, whole: Found) -> bool:
 
 
 def agrees(raw: Floats, middle: Found, whole: Found) -> bool:
-    """Whether the outer sheets lie where the middle one says. Elsewhere, something in the room was
-    taken for a sheet. Bending and a turned camera move them by a few percent."""
+    """Whether the outer sheets lie where the middle one says. Elsewhere, a square beside the disc, or
+    something in the room, was taken for one. Bending and a turned camera move them by a few percent."""
     if len(whole.places) < 5:
         return False
     corner, scale, along = sharpness.layout(raw, middle)

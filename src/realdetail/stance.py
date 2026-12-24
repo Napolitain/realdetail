@@ -14,14 +14,7 @@ from realdetail.cameras import lens
 from realdetail.photos import RAW
 from realdetail.raw import tags
 from realdetail.shapes import Floats, Found, Point, Shot
-
-
-class Stand(NamedTuple):
-    """Where a camera stood, in parts of its distance. Multiply by the distance for mm."""
-
-    turn: Point  # change of the distance for each mm to the right and down: the angle
-    aim: Point  # mm from the middle of the chart to where the camera pointed
-    unsure: float  # of `turn`
+from realdetail.sheet import Stand, outer, stand
 
 
 class Seen(NamedTuple):
@@ -39,22 +32,6 @@ class Seen(NamedTuple):
     light: float  # brightness of the white paper
     sides: Point | None  # stops that the left is brighter than the right, and the top than the bottom
     stand: Stand | None
-
-
-def stand(raw: Floats, whole: Found) -> Stand | None:
-    """Position and direction of the camera, from the perspective of the five sheets."""
-    fit = faults.perspective(raw, whole)
-    if fit is None:
-        return None
-    wall = np.append(fit.view, 1.0).reshape(3, 3)
-    try:
-        depth = np.linalg.inv(wall)[2]
-    except np.linalg.LinAlgError:
-        return None
-    turn = depth[:2] / depth[2] / 1000
-    unsure = float(np.sqrt(max(fit.unsure[6, 6], fit.unsure[7, 7]))) / abs(float(fit.view[0])) / 1000
-    aim = 1000 * wall[:2, 2]
-    return Stand((float(turn[0]), float(turn[1])), (float(aim[0]), float(aim[1])), unsure)
 
 
 def brighter(raw: Floats, whole: Found) -> Point:
@@ -79,8 +56,9 @@ def look(path: Path) -> Seen | None:
     if middle is None:
         return None
     corner, scale, along = sharpness.layout(raw, middle)
-    whole = chart.locate(green)
-    full = photos.agrees(raw, middle, whole) and photos.complete(raw, whole)
+    whole = outer(raw, middle)
+    if whole is not None and not photos.complete(raw, whole):
+        whole = None
     focal, _, _, shot = lens(path)
     return Seen(
         path=path,
@@ -93,6 +71,6 @@ def look(path: Path) -> Seen | None:
         width=float(np.hypot(*raw.shape)) / scale,
         roll=float(np.degrees(np.arctan2(along[1], along[0]))),
         light=float(np.median(faults.paper(raw, corner["centre"], scale))),
-        sides=brighter(raw, whole) if full else None,
-        stand=stand(raw, whole) if full else None,
+        sides=brighter(raw, whole) if whole is not None else None,
+        stand=stand(raw, middle, whole),
     )

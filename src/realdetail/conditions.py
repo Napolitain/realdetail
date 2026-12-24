@@ -6,13 +6,14 @@ so it also works for tests from before there were test plans.
 
 How far each value can be trusted:
 
-- Position and angle come from how much smaller the far side of the chart looks. Sheets hung some mm
-  off look like a turned camera, by about a degree. All cameras share that error, so differences
-  between them are more exact.
+- Position and angle come from how much smaller the far side of the chart looks. With all five
+  sheets in view, it agrees between zooms within some tenths of a degree. Sheets that hang some mm off
+  add up to a degree, the same for all cameras. Zoomed photos show only the middle sheet, and are usually
+  right within a degree, because each lens bends it differently. One phone lens was two degrees off.
 - Distance comes from the focal length in the file and the part of the wall that is visible. Makers
   round focal lengths, so it is right within about 5%. `width` in the table has no such error.
 - Light comes from the exposure and the brightness of the paper. Makers rate ISO differently, so lux
-  is right within a factor of about two, but changes seen by one camera are right within some percent.
+  is right within a factor of about three, but changes seen by one camera are right within some percent.
 """
 
 import functools
@@ -39,6 +40,7 @@ BRIGHT = {"RAW": 78 / 0.65, "finished": 10 / 0.65 / 0.18}
 CLIPPED, DIM = 0.95, 0.05  # brightness of white paper
 SLOW = 1 / 20  # seconds; slower photos were blurred by small shakes
 TURNED = 1.0  # degrees between a camera and the others
+LENS = 1.0  # degrees that a lens can add if only the middle sheet is in view
 ANGLED = 3.0  # degrees from straight in front
 AWAY = 0.08  # of the distance, between a camera and the others
 UNEVEN = 0.3  # stops between two sides of the chart
@@ -143,6 +145,8 @@ def step(camera: str, name: str, group: Sequence[Seen], distance: float, size: f
         place = (aim - turn * far * (1 + float(turn @ aim) / far)) * size
         row.sideways, row.upright = (round(float(angle), 2) for angle in np.degrees(np.arcsin(np.clip(turn, -1, 1))))
         row.unsure = round(float(np.degrees(np.median([one.unsure for one in stands]) * far)), 2)
+        if all(one.sides is None for one in group):
+            row.unsure = max(row.unsure, LENS)
         row.right, row.below = round(float(place[0])), round(float(place[1]))
     return row
 
@@ -176,8 +180,8 @@ def doubts(row: Step, usual: tuple[float, float]) -> list[str]:
     if row.sideways is not None and row.upright is not None:
         if max(abs(row.sideways), abs(row.upright)) > ANGLED:
             found.append(f"over {ANGLED:g} degrees from straight in front")
-        elif max(abs(row.sideways - usual[0]), abs(row.upright - usual[1])) > TURNED:
-            found.append(f"turned by over {TURNED:g} degree compared with the other cameras")
+        elif max(abs(row.sideways - usual[0]), abs(row.upright - usual[1])) > max(TURNED, 2 * (row.unsure or 0)):
+            found.append("turned compared with the other cameras")
     return found
 
 
@@ -254,7 +258,7 @@ def work_out(seen: Sequence[Seen], folder: Path, distance: float, size: float, t
     seen_light = middle(lights.values())
     if typical is not None and abs(typical / distance - 1) > AWAY:
         problems.insert(0, f"the distance is given as {distance:g} mm, but looks like {typical:.0f} mm")
-    if seen_light is not None and "" in typed and not 0.5 < typed[""] / seen_light < 2:
+    if seen_light is not None and "" in typed and not 1 / 3 < typed[""] / seen_light < 3:
         problems.insert(0, f"light.json says {typed['']:g} lux, but it looks like {seen_light:.0f} lux")
     return Setup(
         distance=distance,
@@ -329,7 +333,7 @@ def document(setup: Setup, typed: dict[str, float]) -> str:
         "",
         "## What photos do not tell",
         "",
-        "- Lux within better than a factor of about two, and distance within better than about 5%. Measure both.",
+        "- Lux within better than a factor of about three, and distance within better than about 5%. Measure both.",
         "- Which lamps were on, and their colour. Write that down, and keep daylight out.",
         "- Whether a camera is turned or the sheets hang some mm off, below about a degree.",
         "- Settings that files do not name, such as filters, scene modes and lens corrections.",

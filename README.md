@@ -162,6 +162,7 @@ src/realdetail/photos.py     all values of one photo
 src/realdetail/session.py    test plans: taking and checking photos
 src/realdetail/settings.py   whether a camera saves what the plan asks for
 src/realdetail/teardown.py   removing safely copied photos from a phone
+src/realdetail/sheet.py      where a camera stood, from the chart
 src/realdetail/stance.py     how one photo was taken: position, angle, light
 src/realdetail/conditions.py the setup of a whole test, and what may have been wrong
 src/realdetail/cameras.py    groups photos and writes the report

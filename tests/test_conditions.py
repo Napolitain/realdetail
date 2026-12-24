@@ -7,7 +7,8 @@ from PIL import Image
 
 from realdetail import conditions, main, photos, stance
 from realdetail.shapes import Shot
-from realdetail.stance import Seen, Stand
+from realdetail.sheet import Stand
+from realdetail.stance import Seen
 from tests.made_up import Camera, near
 
 SHOT: Shot = {"seconds": 0.01, "aperture": 2.0, "iso": 400}
@@ -19,14 +20,15 @@ def seen(path: str) -> Seen:
 
 @pytest.fixture(scope="module")
 def camera() -> Camera:
-    return Camera((1200, 1600))
+    return Camera()
 
 
-@pytest.mark.parametrize("place", [(0.0, 0.0, 2210.0), (150.0, 0.0, 2210.0), (-60.0, 100.0, 2000.0)])
+@pytest.mark.parametrize("focal", [35, 85])  # All five sheets, and only the middle one.
+@pytest.mark.parametrize("place", [(0.0, 0.0, 2210.0), (150.0, 0.0, 2210.0), (-60.0, 200.0, 2000.0)])
 def test_position_and_angle_are_found(
-    camera: Camera, place: tuple[float, float, float], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    camera: Camera, place: tuple[float, float, float], focal: int, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    light = np.dstack([0.5 * camera.photo(place, 35, 0.6)] * 3)
+    light = np.dstack([0.5 * camera.photo(place, focal, 0.6)] * 3)
     monkeypatch.setattr(photos, "finished", lambda _: photos.developed(light, [0, 0, 0], 1.0, 0))
     file = tmp_path / "a.jpg"
     Image.new("RGB", (8, 8)).save(file)
@@ -35,12 +37,13 @@ def test_position_and_angle_are_found(
     far = float(np.linalg.norm(place))
     row = conditions.step("made up", "", [one], far, 1.0)
     x, y, z = place
-    near("sideways", row.sideways, -float(np.degrees(np.arctan2(x, z))), 0.4)
-    near("upright", row.upright, -float(np.degrees(np.arctan2(y, np.hypot(x, z)))), 0.4)
+    near("sideways", row.sideways, -float(np.degrees(np.arctan2(x, z))), 0.3)
+    near("upright", row.upright, -float(np.degrees(np.arctan2(y, np.hypot(x, z)))), 0.3)
     near("right", row.right, x, 15)
     near("below", row.below, y, 15)
-    assert one.sides is not None
-    near("even light", max(map(abs, one.sides)), 0, 0.05)
+    assert (one.sides is None) == (focal == 85)
+    assert row.unsure is not None
+    assert (row.unsure >= conditions.LENS) == (focal == 85)
 
 
 def test_lux_follows_the_exposure() -> None:
@@ -76,7 +79,7 @@ def test_doubts_name_what_was_wrong() -> None:
         "light.json says 1000 lux",
         "white: its files suggest",
         "bad at 35 mm: slower than 1/20 s",
-        "turned by over 1 degree",
+        "turned compared with the other cameras",
         "2 of 5 steps have fewer than 5 photos, some only 1",
         "white paper is clipped",
         "light or exposure at f/2 varies",
@@ -104,4 +107,8 @@ def test_setup_command_writes_both_files(
     assert "1 of 1 steps have fewer than 5 photos" in capsys.readouterr().out
     kept = json.loads((tmp_path / "setup.json").read_text())
     near("zoom", kept["steps"][0]["zoom"], 35, 0.6)
+    sides = stance.look(folder / "1.jpg")
+    assert sides is not None
+    assert sides.sides is not None
+    near("even light", max(map(abs, sides.sides)), 0, 0.05)
     assert "## To repeat it" in (tmp_path / "setup.md").read_text()
