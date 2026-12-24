@@ -85,6 +85,17 @@ Use RAW and HEIF together if the camera can, with 10 bits if it has them, and:
 - Flash, timer, filters, beauty and watermarks off. Keep other processing as it comes, since the
   finished photo is there to show it.
 
+**First: one photo to check the setup.** At the longest zoom, the harness takes one photo, says the
+distance, angle and light, and deletes it again on the camera and here. It stops if the camera is
+over 3 degrees from straight in front (and says how many cm to move), rolled by over 2 degrees, over
+8% too near or far, at the wrong zoom, or if the light is 4 times more or less than `lux` in the
+plan. `--anyway` goes on. Later sessions are also compared with the first check, which is far more
+exact: 1% in distance, 1 degree, and 15% in light. At a long zoom only the middle sheet is in view, so the
+angle is usually right within 1 degree, but one phone lens was 2 off. With all five sheets it is
+steadier. For cameras used by hand it takes the first photo that you copied, and deletes nothing.
+
+Every round then goes from the longest zoom to the widest, whatever the order in the plan.
+
 **After: nothing left on the camera.** A Sony saves these photos only on the computer. From a
 phone, the photos of the test are removed once the whole plan is done. A photo goes only if all of
 this holds, and otherwise stays, with the reason:
@@ -162,6 +173,7 @@ src/realdetail/photos.py     all values of one photo
 src/realdetail/session.py    test plans: taking and checking photos
 src/realdetail/settings.py   whether a camera saves what the plan asks for
 src/realdetail/teardown.py   removing safely copied photos from a phone
+src/realdetail/check.py      the check of the setup before a series
 src/realdetail/sheet.py      where a camera stood, from the chart
 src/realdetail/stance.py     how one photo was taken: position, angle, light
 src/realdetail/conditions.py the setup of a whole test, and what may have been wrong

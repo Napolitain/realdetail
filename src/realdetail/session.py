@@ -16,10 +16,11 @@ from typing import Protocol, cast
 
 import numpy as np
 
-from realdetail import chart, faults, photos, settings, sharpness, teardown
+from realdetail import chart, check, faults, photos, settings, sharpness, stance, teardown
 from realdetail.cameras import DIAGONAL
 from realdetail.raw import load
 from realdetail.shapes import Look, Unmeasured
+from realdetail.stance import Seen
 
 TRIES = 3  # for one photo, before asking the person
 ZOOM = 0.05  # how far the zoom of a photo may be from the plan
@@ -70,6 +71,7 @@ class Plan:
     rounds: int = 2
     distance: float = 2210
     paper: str = "a4"
+    lux: float | None = None  # if given, a check stops when the light is very different
 
 
 def read(path: Path) -> Plan:
@@ -81,7 +83,11 @@ def read(path: Path) -> Plan:
         plan = Plan(folder=folder, cameras=devices, **data)
     except (KeyError, TypeError) as wrong:
         raise Problem(f"{path.name} is not a complete plan: {wrong}") from None
+    if not all(device.steps for device in devices):
+        raise Problem("every camera needs at least one step")
     for device in devices:
+        # From the longest zoom to the widest: there it shows most if the camera points a little wrong.
+        device.steps.sort(key=lambda step: -step.zoom)
         if device.how not in ("phone", "sony", "hand"):
             raise Problem(f"{device.name}: `how` must be phone, sony or hand")
         if device.how == "phone" and not device.app:
@@ -108,12 +114,20 @@ def run(*words: str, seconds: float = 120) -> str:
     return done.stdout
 
 
+def erase(files: list[Path]) -> None:
+    """Deletes photos here that were only a check."""
+    for file in files:
+        file.unlink(missing_ok=True)
+
+
 class Shooter(Protocol):
     """Anything that takes photos: it gets ready for a step, and puts the files of one photo in a folder."""
 
     def prepare(self, step: Step) -> None: ...
 
     def shoot(self, folder: Path) -> list[Path]: ...
+
+    def discard(self, files: list[Path], say: Callable[[str], None]) -> None: ...
 
     def finish(self, say: Callable[[str], None]) -> None: ...
 
@@ -124,7 +138,7 @@ class Phone:
 
     def __init__(self, device: Device, test: Path, adb: Callable[..., str] = run) -> None:
         self.device, self.adb = device, adb
-        self.folders = [test, *(test.with_name(test.name + end) for end in ("-not-used", "-reference"))]
+        self.folders = [test, *(test.with_name(test.name + end) for end in ("-not-used", "-reference", "-check"))]
         self.ledger = test / device.folder / "copied-from-phone.jsonl"
 
     def tap(self, x: int, y: int) -> None:
@@ -203,17 +217,29 @@ class Phone:
         teardown.write(self.ledger, entries)
         return files
 
+    def remove(self, say: Callable[[str], None], names: set[str] | None = None) -> int:
+        """Removes photos of this test from the phone, all or some, if the computer has identical copies."""
+        serial = self.serial()
+        entries = [entry for entry in teardown.read(self.ledger) if entry.phone == serial]
+        some = {entry.path for entry in entries if names is None or Path(entry.path).name in names}
+        count, stay = teardown.remove(entries, self.folders, self.listed, self.hashed, self.delete, some)
+        for path, why in stay.items():
+            say(f"{self.device.name}: {path} stays, because {why}")
+        return count
+
+    def discard(self, files: list[Path], say: Callable[[str], None]) -> None:
+        """Removes a photo that was only a check, on the phone and then here."""
+        if not self.device.keep:
+            self.remove(say, {file.name for file in files})
+        erase(files)
+
     def finish(self, say: Callable[[str], None]) -> None:
         """Removes the photos of this test from the phone, if the computer has identical copies."""
         if self.device.keep:
             say(f"{self.device.name}: its photos stay on it, as the plan says")
             return
-        serial = self.serial()
-        entries = [entry for entry in teardown.read(self.ledger) if entry.phone == serial]
-        count, stay = teardown.remove(entries, self.folders, self.listed, self.hashed, self.delete)
+        count = self.remove(say)
         say(f"{self.device.name}: removed {count} files of this test from it, after comparing them with the copies")
-        for path, why in stay.items():
-            say(f"{self.device.name}: {path} stays, because {why}")
 
 
 class Sony:
@@ -233,6 +259,9 @@ class Sony:
         self.cdb(*words, *(["--with", *self.device.settings] if self.device.settings else []))
         return sorted(set(folder.iterdir()) - before)
 
+    def discard(self, files: list[Path], say: Callable[[str], None]) -> None:
+        erase(files)
+
     def finish(self, say: Callable[[str], None]) -> None:
         """Nothing to remove: photos were not saved on the card, where cdb never deletes."""
         where = "are also on its card, as the plan says" if self.device.keep else "were saved only on this computer"
@@ -250,6 +279,9 @@ class Hand:
 
     def shoot(self, folder: Path) -> list[Path]:
         raise Problem(f"take the photos with {self.device.name} and copy them to {folder}")
+
+    def discard(self, files: list[Path], say: Callable[[str], None]) -> None:
+        """Nothing: every photo here was copied by the person, for the test."""
 
     def finish(self, say: Callable[[str], None]) -> None:
         """Nothing: this program cannot reach the camera."""
@@ -378,6 +410,68 @@ def photograph(
             raise Problem(f"{device.name} at {step.zoom:g} mm failed {TRIES} times: {why}")
 
 
+def place(plan: Plan, device: Device, number: int, step: Step) -> Path:
+    """The folder for one step in one round."""
+    return plan.folder / device.folder / device.series / f"round-{number}" / f"{step.zoom:g}"
+
+
+def missing(plan: Plan, device: Device) -> bool:
+    """Whether any photo of a camera is still to be taken."""
+    folders = [place(plan, device, number, step) for number in range(1, plan.rounds + 1) for step in device.steps]
+    return any(not folder.exists() or len(taken(folder)) < plan.photos for folder in folders)
+
+
+def try_out(plan: Plan, device: Device, camera: Shooter, say: Callable[[str], None]) -> list[Path]:
+    """One photo at the longest zoom that is only a check, or one that the person already took by hand."""
+    step = device.steps[0]
+    if device.how == "hand":
+        folder = place(plan, device, 1, step)
+        return next(iter(shots(folder)), []) if folder.exists() else []
+    folder = plan.folder.with_name(plan.folder.name + "-check") / device.folder
+    folder.mkdir(parents=True, exist_ok=True)
+    camera.prepare(step)
+    say(f"{device.name}: one photo at {step.zoom:g} mm to check the setup. It is deleted again")
+    return camera.shoot(folder)
+
+
+def seen_in(files: list[Path]) -> tuple[Seen, Seen] | None:
+    """What a shot tells: from its finished photo, and from its RAW file for the light if there is one."""
+    ready = [file for file in files if file.suffix.lower() in photos.RAW | photos.FINISHED]
+    ready.sort(key=lambda file: file.suffix.lower() in photos.RAW)
+    known = [one for one in map(stance.look, ready) if one is not None]
+    return (known[0], known[-1]) if known else None
+
+
+def examine(plan: Plan, device: Device, camera: Shooter, say: Callable[[str], None], anyway: bool) -> None:
+    """Checks distance, angle and light with one photo at the longest zoom, and says what it found.
+
+    Stops if something should be put right first, unless `anyway`.
+    """
+    files = try_out(plan, device, camera, say)
+    if not files:
+        return
+    try:
+        why = settings.problem(files, device.files, device.bits)
+        both = seen_in(files)
+    finally:
+        camera.discard(files, say)
+    zoom = device.steps[0].zoom
+    if why:
+        raise Problem(f"{device.name} is not set up for the plan: {why}")
+    if both is None:
+        raise Problem(f"{device.name}: the middle sheet was not found at {zoom:g} mm: point the camera at it")
+    here = check.spot(*both, zoom, plan.distance, chart.PAPERS[plan.paper].size)
+    lines = check.announced(here, plan.distance, zoom)
+    first = plan.folder.with_name(plan.folder.name + "-reference") / "checks.json"
+    changes = check.remembered(first, f"{device.folder} {device.series} {zoom:g}", here)
+    for line in lines + [f"compared with its first check: {change}" for change in changes]:
+        say(f"{device.name}: {line}")
+    if found := check.wrong(here, plan.distance, zoom, plan.lux):
+        if not anyway:
+            raise Problem(f"{device.name}: {'; '.join(found)}. Start again after that, or use --anyway")
+        say(f"{device.name}: going on, although {'; '.join(found)}")
+
+
 def reference(plan: Plan, device: Device, camera: Shooter, name: str) -> list[str]:
     """Compares one photo of the reference camera with the first session. Returns what is different."""
     folder = plan.folder.with_name(plan.folder.name + "-reference") / name
@@ -411,31 +505,41 @@ def differences(now: dict[str, float], first: dict[str, float]) -> list[str]:
     return found
 
 
+def serve(plan: Plan, device: Device, camera: Shooter, say: Callable[[str], None], anyway: bool) -> None:
+    """Checks the setup, takes everything that is missing with one camera, and tidies up."""
+    if better := settings.advice(device.files, device.bits):
+        say(f"{device.name}: {better}")
+    if missing(plan, device):
+        examine(plan, device, camera, say, anyway)
+    if device.reference:
+        say(f"{device.name}: checking light, distance and sharpness")
+        if different := reference(plan, device, camera, time.strftime("%Y-%m-%d-%H%M%S")):
+            raise Problem("the setup differs from the first session. " + "; ".join(different))
+        say("The setup is the same as in the first session.")
+    for number in range(1, plan.rounds + 1):
+        for step in device.steps:
+            photograph(plan, device, step, place(plan, device, number, step), camera, say)
+    camera.finish(say)
+    say(f"{device.name}: done, you can take it off the tripod")
+
+
 def go(
-    plan: Plan, only: str = "", say: Callable[[str], None] = print, connect: Callable[[Plan, Device], Shooter] = reach
+    plan: Plan,
+    only: str = "",
+    say: Callable[[str], None] = print,
+    connect: Callable[[Plan, Device], Shooter] = reach,
+    anyway: bool = False,
 ) -> None:
     """Takes everything that is missing, for all cameras or `only` one. Rounds come one after the other.
 
-    Photos are removed from a phone only once all of them are taken and copied.
+    If any photo is missing, a check of the setup comes first. Unless the setup is fine, it stops there,
+    except with `anyway`. The photos of the test leave a phone only once all are taken and copied.
     """
     chosen = [device for device in plan.cameras if only in ("", device.folder)]
     if not chosen:
         raise Problem(f"no camera of the plan has the folder {only}")
     for device in chosen:
-        camera = connect(plan, device)
-        if better := settings.advice(device.files, device.bits):
-            say(f"{device.name}: {better}")
-        if device.reference:
-            say(f"{device.name}: checking light, distance and sharpness")
-            if different := reference(plan, device, camera, time.strftime("%Y-%m-%d-%H%M%S")):
-                raise Problem("the setup differs from the first session. " + "; ".join(different))
-            say("The setup is the same as in the first session.")
-        for number in range(1, plan.rounds + 1):
-            for step in device.steps:
-                folder = plan.folder / device.folder / device.series / f"round-{number}" / f"{step.zoom:g}"
-                photograph(plan, device, step, folder, camera, say)
         try:
-            camera.finish(say)
+            serve(plan, device, connect(plan, device), say, anyway)
         except teardown.Doubt as doubt:
             raise Problem(f"{device.name}: stopped removing photos, because {doubt}") from None
-        say(f"{device.name}: done, you can take it off the tripod")

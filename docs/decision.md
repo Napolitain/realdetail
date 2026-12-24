@@ -16,6 +16,8 @@ and are the owner's to correct.
 
 | Date | What | Why | Confidence |
 |---|---|---|---|
+| 2026-12-24 | Before each series, take one temporary photo, announce distance, angle and light, and delete it. | To know whether they are right before shooting. | High |
+| 2026-12-24 | Always go from the longest zoom to the widest, on all devices, and check the setup at the longest. | It is easiest there to estimate angle, distance and the rest. | Medium to high: "i think always" |
 | 2026-12-24 | Use the best settings each camera has: HEIF if possible, 10 bits, and RAW. The plan checks it. | Reason not given. | High: "must ensure" |
 | 2026-12-24 | After a test, remove its photos from the phone, but only those known to be on the computer: same hash, fitting time and time zone, and shot number. | Reason not given. | High: "must remove" |
 | 2026-12-24 | Test photos from a Sony are saved only on the computer. cdb still saves on both by default. | Shooting is usually critical, but lab tests can be repeated. | High |

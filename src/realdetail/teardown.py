@@ -121,13 +121,14 @@ def remove(
     listed: Callable[[], dict[str, tuple[int, int]]],
     hashed: Callable[[str], str],
     delete: Callable[[str], None],
+    only: set[str] | None = None,
 ) -> tuple[int, dict[str, str]]:
-    """Removes what is safely copied. Returns how many files, and why others stay."""
+    """Removes what is safely copied, or `only` some of it. Returns how many files, and why others stay."""
     before = listed()
     gone: set[str] = set()
     stay: dict[str, str] = {}
     for entry in entries:
-        if entry.path not in before:
+        if entry.path not in before or (only is not None and entry.path not in only):
             continue  # Removed earlier, or by the person.
         why = objection(entry, before[entry.path], entries, copy_of(entry, folders))
         if not why and hashed(entry.path) != entry.sha256:

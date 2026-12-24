@@ -6,6 +6,10 @@ photos = 5       # for each step and round
 rounds = 2       # all steps, then all again: shows whether a camera changes its mind
 distance = 2210  # mm from the lens to the wall
 paper = "a4"
+lux = 80         # roughly; leave out if you do not know it
+
+# Before each camera, one photo at its longest zoom checks distance, angle and light, and is
+# deleted again. Steps always go from the longest zoom to the widest.
 
 # The reference camera checks that light, distance and sharpness are as in the first
 # session. Run it first, and again at the end. Its settings must never change.

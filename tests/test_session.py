@@ -64,13 +64,20 @@ class Fake:
 
     def __init__(self, views: dict[int, Floats], spoil: Callable[[int, Floats], Floats]) -> None:
         self.views, self.spoil, self.zoom, self.count = views, spoil, 0.0, 0
+        self.zooms: list[float] = []
+        self.discarded: list[str] = []
 
     def prepare(self, step: session.Step) -> None:
         self.zoom = step.zoom
+        self.zooms.append(step.zoom)
 
     def shoot(self, folder: Path) -> list[Path]:
         self.count += 1
         return [save(folder / f"{self.count:04}.jpg", self.spoil(self.count, self.views[int(self.zoom)]))]
+
+    def discard(self, files: list[Path], say: Callable[[str], None]) -> None:
+        self.discarded = [file.name for file in files]
+        session.erase(files)
 
     def finish(self, say: Callable[[str], None]) -> None:
         say(f"finished after {self.count}")
@@ -78,23 +85,25 @@ class Fake:
 
 def test_bad_photos_are_taken_again_and_kept_aside(tmp_path: Path, views: dict[int, Floats]) -> None:
     def spoil(number: int, light: Floats) -> Floats:
-        if number == 2:
+        if number == 3:
             light = light.copy()
             light[-400:, -400:] = 0.01  # Somebody walks in.
-        return np.full_like(light, 0.4) if number == 4 else light
+        return np.full_like(light, 0.4) if number == 5 else light
 
     test, said = plan(tmp_path), []
     camera = Fake(views, spoil)
     session.go(test, say=said.append, connect=lambda *_: camera)
-    assert camera.count == 2 * 2 * 2 + 2
+    assert camera.count == 1 + 2 * 2 * 2 + 2
+    assert camera.discarded == ["0001.jpg"]
+    assert camera.zooms == [50, 50, 35, 50, 35]  # The check, and then two rounds from the longest zoom.
     assert sum("something moved into the view" in line for line in said) == 1
     assert sum("the middle sheet was not found" in line for line in said) == 1
     assert len(list((tmp_path / "test-not-used").rglob("*.jpg"))) == 2
     assert len(list((tmp_path / "test").rglob("*.jpg"))) == 8
-    assert "finished after 10" in said
+    assert "finished after 11" in said
     # Starting again takes nothing more.
     session.go(test, say=said.append, connect=lambda *_: camera)
-    assert camera.count == 10
+    assert camera.count == 11
     names = {cameras.series(file, tmp_path / "test") for file in (tmp_path / "test").rglob("*.jpg")}
     assert names == {"jpeg"}
 
@@ -103,7 +112,7 @@ def test_wrong_zoom_stops_after_three_tries(tmp_path: Path, views: dict[int, Flo
     camera = Fake({35: views[50], 50: views[50]}, lambda _, light: light)
     with pytest.raises(session.Problem, match="taken at 50 mm instead of 35 mm"):
         session.go(plan(tmp_path), say=lambda _: None, connect=lambda *_: camera)
-    assert camera.count == session.TRIES
+    assert camera.count == 1 + 2 + session.TRIES
 
 
 @pytest.mark.parametrize(
@@ -189,7 +198,7 @@ def test_phone_is_tapped_only_in_the_camera_app(tmp_path: Path) -> None:
     device = plan(tmp_path).cameras[0]
     other = Android("messages.app")
     with pytest.raises(session.Problem, match="open the camera app"):
-        session.Phone(device, tmp_path, other).prepare(device.steps[0])
+        session.Phone(device, tmp_path, other).prepare(device.steps[1])
     assert other.taps == []
     files = session.Phone(device, tmp_path, Android()).shoot(tmp_path)
     assert [file.name for file in files] == ["it's 1.jpg"]
@@ -211,8 +220,8 @@ def test_phone_loses_only_the_photos_of_the_test_and_keeps_doubtful_ones(tmp_pat
     phone.finish(said.append)
     assert set(android.files) == {"/sdcard/DCIM/old.jpg", "/sdcard/DCIM/mine.jpg", f"/sdcard/DCIM/{two.name}"}
     assert three.exists()
-    assert "removed 2 files" in said[0]
-    assert "no identical copy" in said[1]
+    assert "no identical copy" in said[0]
+    assert "removed 2 files" in said[1]
 
 
 def test_phone_keeps_its_photos_if_the_plan_says_so(tmp_path: Path) -> None:
@@ -243,15 +252,70 @@ def test_phone_waits_for_all_kinds_of_files(tmp_path: Path) -> None:
     assert {file.suffix for file in files} == {".jpg", ".dng"}
 
 
-def test_wrong_file_format_stops_the_plan_and_sets_the_photo_aside(tmp_path: Path, views: dict[int, Floats]) -> None:
+def test_wrong_file_format_stops_the_plan_at_the_check(tmp_path: Path, views: dict[int, Floats]) -> None:
     test = plan(tmp_path)
     test.cameras[0].files = ["heif", "raw"]
     camera = Fake(views, lambda _, light: light)
     with pytest.raises(session.Problem, match="no heif and no raw file"):
         session.go(test, say=lambda _: None, connect=lambda *_: camera)
-    assert camera.count == 1
+    assert (camera.count, camera.discarded) == (1, ["0001.jpg"])
+    assert not list(tmp_path.rglob("*.jpg"))
+
+
+def test_wrong_file_format_during_a_series_is_set_aside(tmp_path: Path, views: dict[int, Floats]) -> None:
+    test = plan(tmp_path)
+    device, camera = test.cameras[0], Fake(views, lambda _, light: light)
+    device.files = ["raw"]
+    with pytest.raises(session.Problem, match="no raw file"):
+        session.photograph(test, device, device.steps[0], test.folder / "a" / "b", camera, lambda _: None)
     assert len(list((tmp_path / "test-not-used").rglob("*.jpg"))) == 1
-    assert not list((tmp_path / "test").rglob("*.jpg"))
+
+
+def test_check_photo_is_removed_from_the_phone_and_nothing_else(tmp_path: Path) -> None:
+    device = plan(tmp_path).cameras[0]
+    folder = tmp_path / "test-check"
+    folder.mkdir()
+    android = Android()
+    phone = session.Phone(device, tmp_path / "test", android)
+    other, one = phone.shoot(folder), phone.shoot(folder)
+    phone.discard(one, lambda _: None)
+    assert set(android.files) == {"/sdcard/DCIM/old.jpg", f"/sdcard/DCIM/{other[0].name}"}
+    assert other[0].exists()
+    assert not one[0].exists()
+
+
+def test_check_stops_a_camera_that_stands_aside(tmp_path: Path) -> None:
+    light = 0.45 * Camera().photo((200.0, 0.0, 2210.0), 50, 0.6)
+    test, said = plan(tmp_path), []
+    test.cameras[0].steps = [session.Step(50)]
+    camera = Fake({50: light}, lambda _, seen: seen)
+    with pytest.raises(session.Problem, match=r"straight in front: move the camera (19|20|21) cm left"):
+        session.go(test, say=said.append, connect=lambda *_: camera)
+    assert camera.count == 1
+    assert any("angle: -5" in line for line in said)
+    session.go(test, say=said.append, connect=lambda *_: camera, anyway=True)
+    assert camera.count == 1 + 1 + 4
+    assert any("going on, although" in line for line in said)
+
+
+def test_check_needs_the_chart(tmp_path: Path, views: dict[int, Floats]) -> None:
+    camera = Fake(views, lambda _, light: np.full_like(light, 0.4))
+    with pytest.raises(session.Problem, match="point the camera at it"):
+        session.go(plan(tmp_path), say=lambda _: None, connect=lambda *_: camera)
+    assert camera.discarded == ["0001.jpg"]
+
+
+def test_photos_taken_by_hand_are_checked_but_never_deleted(tmp_path: Path, views: dict[int, Floats]) -> None:
+    test, said = plan(tmp_path), []
+    device = test.cameras[0]
+    device.how = "hand"
+    folder = session.place(test, device, 1, device.steps[0])
+    folder.mkdir(parents=True)
+    photo = save(folder / "1.jpg", views[50])
+    with pytest.raises(session.Problem, match="take the photos with"):
+        session.go(test, say=said.append)
+    assert photo.exists()
+    assert any("angle:" in line for line in said)
 
 
 def test_sony_is_used_through_cdb_with_settings_for_this_photo_only(tmp_path: Path) -> None:
@@ -277,6 +341,7 @@ def test_sony_is_used_through_cdb_with_settings_for_this_photo_only(tmp_path: Pa
         ('app = "camera.app"', "", "must name the camera app"),
         ('folder = "made-up"', 'folder = "../elsewhere"', "plain names"),
         ("photos = 2", "photos = 0", "at least 1"),
+        ("steps = [{ zoom = 35, taps = [[1, 2]] }, { zoom = 50 }]", "steps = []", "at least one step"),
         ("shutter = [9, 9]", 'files = ["tiff"]', "`files` can hold"),
         ("rounds = 2", "roundz = 2", "not a complete plan"),
     ],

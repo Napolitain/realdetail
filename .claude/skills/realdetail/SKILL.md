@@ -23,6 +23,9 @@ description: Runs lab-style camera tests from photos of a printed chart and buil
   view. Without a test plan, then take five photos for each zoom step if there is time.
 - Before the first photo, set the best that the camera has: RAW and HEIF, 10 bits, HDR and
   flash off, no filters. Write it in the plan as `files` and `bits`, so that it is checked.
+- `shoot` first takes one photo at the longest zoom and says distance, angle and light. Tell the
+  person what to move if it stops. Use `--anyway` only if they agree. Without a test plan, do the
+  same by hand: longest zoom first, one photo, `realdetail setup`, and then go wider.
 - `shoot` removes its own photos from a phone at the end, after checking the copies. Never
   delete photos in another way, and do not edit `copied-from-phone.jsonl`.
 - After a test, read `setup.md` (`measure` writes it, `setup` alone is quicker), tell the person

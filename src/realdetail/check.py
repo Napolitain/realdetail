@@ -1,0 +1,134 @@
+"""Tells from one photo, before a series starts, whether distance, angle, aim and light are right.
+
+It is taken at the longest zoom of the plan. There, pointing a little wrong shows most, and the
+middle sheet alone gives the angle.
+"""
+
+import json
+from dataclasses import asdict, dataclass
+from pathlib import Path
+
+from realdetail import conditions
+from realdetail.cameras import DIAGONAL
+from realdetail.conditions import ANGLED, AWAY, CLIPPED, DRIFT
+from realdetail.stance import Seen
+
+ROLLED = 2.0  # degrees: from here on, the slanted edges of the chart can come out straight
+ZOOMED = 0.12  # how far the focal length in a file may be from the plan, to trust it for the distance
+FACTOR = 3  # between lux from exposure and the truth: one lamp gave 24 to 261 with the lenses of five cameras
+OTHER = 4  # times more or less light is another test
+MOVED = 0.01  # of the distance, compared with the first session
+TURNED = 1.0  # degrees, compared with the first session
+
+
+@dataclass
+class Spot:
+    """Where a camera stands, and the light. Lengths in mm, angles in degrees."""
+
+    width: float  # mm of wall from corner to corner of the photo
+    zoom: float  # that this is at the distance of the plan
+    distance: float | None  # from the focal length in the file
+    lux: float | None
+    paper: float  # brightness of white paper
+    roll: float
+    sideways: float | None = None
+    upright: float | None = None
+    unsure: float | None = None
+    right: float | None = None
+    below: float | None = None
+
+
+def spot(one: Seen, light: Seen, zoom: float, distance: float, size: float) -> Spot:
+    """Where the camera stood for one photo. `light` is the same photo, as RAW if there is one."""
+    row = conditions.step("", "", [one], distance, size)
+    # A cropped photo often names the focal length of the whole lens, which says nothing here.
+    trusted = one.focal > 0 and abs(one.focal / zoom - 1) < ZOOMED
+    return Spot(
+        width=one.width * size,
+        zoom=row.zoom,
+        distance=one.focal * one.width * size / DIAGONAL if trusted else None,
+        lux=conditions.lux(light),
+        paper=one.light,
+        roll=one_digit(one.roll),
+        sideways=row.sideways,
+        upright=row.upright,
+        unsure=row.unsure,
+        right=row.right,
+        below=row.below,
+    )
+
+
+def one_digit(value: float) -> float:
+    return round(value, 1) + 0.0
+
+
+def announced(here: Spot, distance: float, zoom: float) -> list[str]:
+    """What the photo says about the setup, for the person."""
+    if here.distance is None:
+        lines = [f"distance: not known, because the file does not name a focal length near {zoom:g} mm"]
+    else:
+        lines = [f"distance: about {here.distance:.0f} mm, within 5% (the plan says {distance:g} mm)"]
+    if here.sideways is None or here.upright is None or here.unsure is None:
+        lines.append("angle: not known, because too little of the middle sheet is clear")
+    else:
+        lines.append(
+            f"angle: {here.sideways:+.1f} degrees sideways and {here.upright:+.1f} up or down, "
+            f"±{max(here.unsure, 0.1):.1f}; rolled by {here.roll:+.1f}"
+        )
+    if here.lux is None:
+        lines.append("light: not known, because the exposure is not in the file or the paper is too bright")
+    else:
+        lines.append(f"light: about {here.lux:.0f} lux, within a factor of {FACTOR}")
+    return lines
+
+
+def move(here: Spot) -> str:
+    """Where to move the camera so that it stands straight in front."""
+    ways = []
+    for off, back, on in ((here.right, "left", "right"), (here.below, "up", "down")):
+        if off is not None and abs(off) >= 10:
+            ways.append(f"{abs(off) / 10:.0f} cm {back if off > 0 else on}")
+    return f"move the camera {' and '.join(ways)}, and point it at the middle sheet again" if ways else ""
+
+
+def wrong(here: Spot, distance: float, zoom: float, lux: float | None) -> list[str]:
+    """What should be put right before the series."""
+    found = []
+    if here.distance is None and abs(here.zoom / zoom - 1) > ZOOMED:
+        found.append(f"the photo looks like {here.zoom:.0f} mm instead of {zoom:g} mm: set the zoom")
+    if here.distance is not None and abs(here.distance / distance - 1) > AWAY:
+        found.append(f"the camera is about {here.distance:.0f} mm away instead of {distance:g} mm")
+    if here.sideways is not None and here.upright is not None and max(abs(here.sideways), abs(here.upright)) > ANGLED:
+        found.append(f"it is over {ANGLED:g} degrees from straight in front: {move(here)}")
+    if abs(here.roll) > ROLLED:
+        found.append(f"it is rolled by {here.roll:+.1f} degrees: level it")
+    if here.paper >= CLIPPED:
+        found.append("white paper is too bright: lower the exposure")
+    if lux is not None and here.lux is not None and not 1 / OTHER <= here.lux / lux <= OTHER:
+        found.append(f"the light looks like {here.lux:.0f} lux instead of {lux:g}")
+    return found
+
+
+def compared(now: Spot, first: Spot) -> list[str]:
+    """What differs from the first check of the same camera at the same zoom. This is much more exact
+    than the values themselves, because the errors of a camera stay the same."""
+    found = []
+    if abs(now.width / first.width - 1) > MOVED:
+        change = now.width / first.width - 1
+        found.append(f"{abs(change):.1%} {'further away' if change > 0 else 'closer'}")
+    for name, new, old in (("sideways", now.sideways, first.sideways), ("up or down", now.upright, first.upright)):
+        if new is not None and old is not None and abs(new - old) > TURNED:
+            found.append(f"turned by {new - old:+.1f} degrees {name}")
+    if now.lux is not None and first.lux is not None and abs(now.lux / first.lux - 1) > DRIFT:
+        found.append(f"{now.lux / first.lux - 1:+.0%} light")
+    return found
+
+
+def remembered(file: Path, name: str, now: Spot) -> list[str]:
+    """What differs from the first check under this name, which is kept in a file."""
+    known = json.loads(file.read_text()) if file.exists() else {}
+    if name in known:
+        return compared(now, Spot(**known[name]))
+    file.parent.mkdir(parents=True, exist_ok=True)
+    file.write_text(json.dumps(known | {name: asdict(now)}, indent=4) + "\n")
+    return []

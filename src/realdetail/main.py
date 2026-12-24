@@ -26,6 +26,7 @@ def main(arguments: list[str] | None = None) -> int:
     test = commands.add_parser("shoot", help="take the photos of a test plan, and check each one at once")
     test.add_argument("plan", type=Path)
     test.add_argument("--camera", default="", help="folder of the only camera to use now")
+    test.add_argument("--anyway", action="store_true", help="go on if the check of the setup finds something wrong")
     options = parser.parse_args(arguments)
     if options.command == "charts":
         chart.write_all(options.folder.expanduser())
@@ -35,7 +36,7 @@ def main(arguments: list[str] | None = None) -> int:
         print(f"Wrote {len(sizes)} files, {sum(sizes.values()) / 1e6:.1f} MB, to {options.out}")
     elif options.command == "shoot":
         try:
-            session.go(session.read(options.plan), options.camera)
+            session.go(session.read(options.plan), options.camera, anyway=options.anyway)
         except session.Problem as problem:
             print(f"stopped: {problem}")
             return 1
