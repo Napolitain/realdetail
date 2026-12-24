@@ -105,8 +105,9 @@ Every round then goes from the longest zoom to the widest, whatever the order in
    again once it is. These photos are deleted again.
 2. *Check.* The one photo described above.
 3. *Capture.* All photos in one go: it focuses on the disc once for each zoom, and copies and checks
-   only afterwards. Bad photos are taken again. If the phone skipped its processing because the
-   photos came too fast, the next ones are taken more slowly.
+   only afterwards. Bad photos are taken again. There are 1.5 seconds between two photos. If the
+   phone skipped its processing even so (a file under half the usual size), those are taken again, each
+   once the one before is saved. 50 photos at 10 zooms take about 3 minutes at most, without copying.
 
 The quick check looks only around the middle sheet, so that moving shadows do not spoil a photo. It
 does not notice a person in front of a corner sheet: look at the photos before you use the corners.

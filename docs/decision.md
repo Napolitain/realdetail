@@ -19,7 +19,7 @@ and are the owner's to correct.
 | 2026-12-24 | On a phone: calibrate at the longest zoom with real photos, then check, then take all photos in one go. | The live picture gave wrong distances, and copying after each photo took far too long. | High |
 | 2026-12-24 | Always focus on the disc in the middle. | It helps the focus. | High |
 | 2026-12-24 | 5 photos in 1 round by default. 5 in 2 rounds, or 3 in 2, are the alternatives. | Reason not given; speed matters. | High |
-| 2026-12-24 | Slow down if the phone skips its processing. | Photos taken as a burst are worse. | High |
+| 2026-12-24 | 1.5 s between photos, and if the phone skips its processing, wait until each is saved. Only the file size tells that it did. At most 3 minutes for 50 photos. | Photos taken as a burst are worse, but it must not be too slow either. | Not stated |
 | 2026-12-24 | Remove the photos of a test from the phone after comparing the copies. | They are only needed on the computer. | High |
 | 2026-12-24 | Show the median of the photos with the best angle, distance and setup. Use a bad one only if there is no other. | It is more fair and neutral: a sharper photo from a high angle, or from nearer, "can be big cheating". | Not stated |
 | 2026-12-24 | The group of light can be chosen on the page, and set by hand. | Each group shows different results. | "I think" |

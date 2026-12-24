@@ -191,18 +191,19 @@ class Phone:
             time.sleep(FOCUS)
 
     def shoot_all(
-        self, wanted: list[tuple[Path, Step, int]], pause: float
+        self, wanted: list[tuple[Path, Step, int]], careful: bool
     ) -> tuple[list[tuple[Path, list[Path]]], str]:
         """Takes many photos in one go, for each folder a number at one zoom, and then copies all.
 
-        Returns the folder and files of each photo, and why it stopped early.
+        If `careful`, each photo waits until the one before is saved. Returns the folder and files of
+        each photo, and why it stopped early.
         """
         series = [
             burst.Series(str(at), step.taps, self.spot(step.zoom), count) for at, (_, step, count) in enumerate(wanted)
         ]
         before, zone = self.listed(), self.clock()[1]
         answer = self.adb(
-            "adb", "shell", burst.script(self.device.app, self.device.shutter, series, pause), seconds=900
+            "adb", "shell", burst.script(self.device.app, self.device.shutter, series, careful), seconds=900
         )
         taken_now, why = burst.shots(answer)
         new = self.finished(before)
@@ -559,20 +560,20 @@ def photograph_all(plan: Plan, device: Device, camera: Phone, say: Callable[[str
     steps = [(place(plan, device, number, step), step) for number in range(1, plan.rounds + 1) for step in device.steps]
     for folder, _ in steps:
         folder.mkdir(parents=True, exist_ok=True)
-    pace = 0
-    for _ in range(TRIES + len(burst.PAUSES)):
+    careful = False
+    for _ in range(TRIES + 2):
         wanted = [(folder, step, lack) for folder, step in steps if (lack := plan.photos - len(taken(folder))) > 0]
         if not wanted:
             return
         say(f"{device.name}: taking {sum(lack for _, _, lack in wanted)} photos in one go")
         began = time.monotonic()
-        done, why = camera.shoot_all(wanted, burst.PAUSES[pace])
+        done, why = camera.shoot_all(wanted, careful)
         say(f"{device.name}: {len(done)} photos taken and copied in {time.monotonic() - began:.0f} s")
         bad, hurried = review(plan, device, [(folder, step) for folder, step, _ in wanted], distance, say)
         say(f"{device.name}: checked, {bad} to take again")
-        if hurried and pace + 1 < len(burst.PAUSES):
-            pace += 1
-            say(f"{device.name}: it skipped the processing of {hurried} photos, so going slower")
+        if hurried and not careful:
+            careful = True
+            say(f"{device.name}: it skipped the processing of {hurried} photos, so waiting for each to be saved")
         if why:
             raise Problem(f"{device.name}: {why}. Start again to go on")
     raise Problem(f"{device.name}: some photos stay bad after several tries")

@@ -12,9 +12,12 @@ from typing import NamedTuple
 FOLDER = "/sdcard/DCIM/Camera"
 FOCUS = 1.0  # seconds from the tap on the disc to the first photo of a zoom
 ZOOM = 0.35  # seconds from one zoom tap to the next
-# Seconds after a photo. At 0, a vivo X200 Ultra skipped its processing for 1 photo in 10. The next
-# pause is used once that happens.
-PAUSES = (0.7, 1.5, 3.0)
+PAUSE = 1.5  # seconds after a photo. At 0, a vivo X200 Ultra skipped its processing for 1 photo in 10
+# If photos are rushed even so, the next ones wait until the phone has saved the photo before. A vivo
+# replaces its quick version after up to 2.6 s; a phone that never does would make it wait forever.
+SAVED = 4.0
+LIMIT = 180.0  # seconds for all photos of a run, even when waiting for each
+ONCE = 0.5  # seconds that a photo itself takes
 SETTLE = 0.6  # seconds after the last zoom tap
 
 
@@ -36,22 +39,41 @@ class Shot(NamedTuple):
     after: int
 
 
-def script(app: str, shutter: Sequence[int], series: Sequence[Series], pause: float) -> str:
+def longest(series: Sequence[Series]) -> float:
+    """The seconds to wait at most for a photo to be saved, so that all of them fit into LIMIT."""
+    zooming = sum(len(one.taps) * ZOOM + SETTLE + FOCUS for one in series)
+    each = (LIMIT - zooming) / max(sum(one.count for one in series), 1) - ONCE
+    return round(min(max(each, PAUSE), SAVED), 1)
+
+
+def script(app: str, shutter: Sequence[int], series: Sequence[Series], careful: bool = False) -> str:
     """What the phone runs, with a pause after each photo. It touches the screen only while the camera
-    app is in front."""
+    app is in front. If `careful`, it also waits until the files of a photo were replaced or added to,
+    and then stay the same for half a second."""
     here = f"dumpsys window | grep mCurrentFocus | grep -qF {shlex.quote(app)}"
     press = f"input tap {shutter[0]} {shutter[1]}" if shutter else "input keyevent 25"
     lines = [
         f"cd {FOLDER} || exit 1",
         "newest() { ls -t | head -1; }",
         f"front() {{ {here} || {{ echo closed; exit 0; }}; }}",
+        'files() { ls -ln "${1%.*}".*; }',
+        "saved() {",
+        "  was=$2; new=0; calm=0; i=0",
+        f"  while [ $i -lt {round((longest(series) - PAUSE) * 10)} ] && [ $calm -lt 5 ]; do",
+        '    now=$(files "$1")',
+        '    if [ "$now" != "$was" ]; then new=1; calm=0; was=$now; else calm=$((calm+new)); fi',
+        "    i=$((i+1)); sleep 0.1",
+        "  done",
+        "}",
         "shot() {",
         f"  old=$(newest); at=$(date +%s); {press}; i=0",
         '  while [ "$(newest)" = "$old" ]; do',
         '    i=$((i+1)); [ $i -gt 120 ] && { echo "none $1"; exit 0; }; sleep 0.05',
         "  done",
         '  echo "shot $1 $at $(date +%s) $(newest)"',
-        f"  sleep {pause}",
+        '  first=$(newest); was=$(files "$first")',
+        f"  sleep {PAUSE}",
+        *(['  saved "$first" "$was"'] if careful else []),
         "}",
     ]
     for one in series:

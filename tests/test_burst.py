@@ -1,5 +1,7 @@
 import hashlib
 import shlex
+import subprocess
+import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -19,14 +21,70 @@ def seen(**changes: float) -> Look:
 
 def test_script_focuses_once_for_each_zoom_and_only_in_the_camera_app() -> None:
     lines = burst.script(
-        "camera.app", [], [burst.Series("0", [[1, 2]], (7, 8), 3), burst.Series("1", [], (7, 9), 1)], 0.7
+        "camera.app", [], [burst.Series("0", [[1, 2]], (7, 8), 3), burst.Series("1", [], (7, 9), 1)]
     ).splitlines()
     assert [line for line in lines if line.startswith("shot ")] == ["shot 0"] * 3 + ["shot 1"]
     assert sum("input tap 7 8" in line for line in lines) == 1
     assert lines.index("input tap 1 2; sleep 0.35") > lines.index("front")
     assert "grep -qF camera.app" in lines[2]
     assert any("keyevent 25" in line for line in lines)
-    assert "  sleep 0.7" in lines
+    assert "  sleep 1.5" in lines
+    assert not any(line.startswith("  saved ") for line in lines)
+
+
+def run(folder: Path, camera: str, careful: bool) -> tuple[str, float]:
+    """Runs the script of the phone here, with a made-up camera app, and says how long it took."""
+    tools = folder / "tools"
+    tools.mkdir()
+    for name, text in (
+        ("dumpsys", "echo mCurrentFocus camera.app"),
+        ("input", f"[ $1 = keyevent ] || exit 0; {camera}"),
+    ):
+        (tools / name).write_text(f"#!/bin/sh\n{text}\n")
+        (tools / name).chmod(0o755)
+    photos = folder / "photos"
+    photos.mkdir()
+    (photos / "old.jpg").write_text("old")
+    lines = burst.script("camera.app", [], [burst.Series("0", [], (1, 1), 1)], careful)
+    began = time.monotonic()
+    answer = subprocess.run(
+        ["/bin/sh", "-c", lines.replace(burst.FOLDER, shlex.quote(str(photos)))],
+        env={"PATH": f"{tools}:/bin:/usr/bin"},
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert not answer.stderr
+    return answer.stdout, time.monotonic() - began - burst.SETTLE - burst.FOCUS
+
+
+# The output goes nowhere, so that the script does not wait for the camera itself.
+SLOW = "touch -t 203001010000 new.jpg; (sleep 2.3; echo processed > new.jpg) > /dev/null 2>&1 &"
+
+
+def test_a_careful_script_waits_until_the_photo_is_replaced(tmp_path: Path) -> None:
+    answer, seconds = run(tmp_path, SLOW, careful=True)
+    assert burst.shots(answer)[0][0].file == "new.jpg"
+    assert (tmp_path / "photos" / "new.jpg").read_text() == "processed\n"
+    assert 2.7 <= seconds < 3.9
+
+
+def test_a_careful_script_does_not_wait_forever(tmp_path: Path) -> None:
+    assert burst.SAVED <= run(tmp_path, "touch -t 203001010000 new.jpg", careful=True)[1] < burst.SAVED + 2
+
+
+def test_the_usual_script_does_not_wait_for_the_photo(tmp_path: Path) -> None:
+    assert burst.PAUSE <= run(tmp_path, SLOW, careful=False)[1] < 2.3
+
+
+def test_a_run_stays_within_three_minutes() -> None:
+    many = [burst.Series("0", [[1, 1]] * 4, (1, 1), 5)] * 10
+    waiting = burst.longest(many)
+    assert burst.PAUSE < waiting < burst.SAVED
+    zooming = 10 * (4 * burst.ZOOM + burst.SETTLE + burst.FOCUS)
+    assert zooming + 50 * (waiting + burst.ONCE) <= burst.LIMIT + 50 * 0.05
+    assert burst.longest(many[:1]) == burst.SAVED
+    assert burst.longest(many * 5) == burst.PAUSE
 
 
 def test_answers_of_the_phone() -> None:
@@ -49,7 +107,8 @@ class Quick:
 
     def __init__(self) -> None:
         self.files: dict[str, tuple[bytes, int]] = {f"{CAMERA}/mine.jpg": (b"holiday", 5)}
-        self.now, self.pauses = 1000, []
+        self.now = 1000
+        self.careful: list[bool] = []
 
     def __call__(self, *words: str, seconds: float = 0) -> str:
         match words:
@@ -83,12 +142,12 @@ class Quick:
                 raise AssertionError(f"not allowed: {command}")
 
     def shoot(self, lines: list[str]) -> str:
-        pause = next(float(line.split()[1]) for line in lines if line.startswith("  sleep "))
-        self.pauses.append(pause)
+        careful = any(line.startswith("  saved ") for line in lines)
+        self.careful.append(careful)
         answer = ""
         for count, name in enumerate(line.split()[1] for line in lines if line.startswith("shot ")):
             self.now += 2
-            hurried = pause < 1 and count == 1
+            hurried = not careful and count == 1
             self.files[f"{CAMERA}/{self.now}.jpg"] = (
                 b"x" * (10 if hurried else 100) + str(self.now).encode(),
                 self.now,
@@ -118,11 +177,11 @@ def test_skipped_processing_is_noticed_and_taken_again_more_slowly(
     adb, said = Quick(), []
     phone = session.Phone(device, plan.folder, adb)
     session.photograph_all(plan, device, phone, said.append)
-    assert adb.pauses == [0.7, 1.5]
+    assert adb.careful == [False, True]
     for zoom in ("225", "35"):
         assert len(list((plan.folder / "phone/jpeg/round-1" / zoom).glob("*.jpg"))) == 5
     assert any("only its quick version" in line for line in said)
-    assert any("going slower" in line for line in said)
+    assert any("waiting for each to be saved" in line for line in said)
     phone.finish(said.append)
     assert set(adb.files) == {f"{CAMERA}/mine.jpg"}
     assert "removed 11 files" in said[-1]
