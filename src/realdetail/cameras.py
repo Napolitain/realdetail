@@ -25,7 +25,7 @@ from typing import NamedTuple, cast
 
 import numpy as np
 
-from realdetail import chart, page, photos, sharpness
+from realdetail import chart, limits, page, photos, sharpness
 from realdetail.fair import ALIKE, Placement, best, error
 from realdetail.fair import typical as typical_error
 from realdetail.photos import COLUMNS, CURVES, FINISHED, LINES, RAW, REAL, SMALL, VALUES
@@ -49,7 +49,7 @@ from realdetail.shapes import (
 
 ROUND = re.compile(r"\d.*|round-\d+")  # folders that say when or at what zoom a photo was taken, not how
 STABLE = 0.05  # rounds of a test may differ this much
-DIAGONAL = 43.27  # mm, of the full-frame sensor that "35 mm equivalent" refers to
+DIAGONAL = limits.DIAGONAL
 
 
 class Key(NamedTuple):
@@ -171,7 +171,7 @@ def report(folder: Path, distance: float, places: Mapping[str, Placement] | None
     for r in rows:
         r["doubt"], r["limit"] = doubtful(r), [n for n in SHARPNESS if at_limit(r, n)]
         r["aside"] = any(better_placed(other, r) for other in rows)
-    write(folder, rows, problems, COLUMNS | REAL, names)
+    write(folder, rows, problems, COLUMNS | REAL | limits.TITLES, names)
     rows = [r for r in rows if r["values"]["centre"] is not None or r["values"]["real"] is not None]
     lights = sorted({r["light"] for r in rows}, key=lambda name: -sum(r["light"] == name for r in rows))
     texts = [document([r for r in rows if r["light"] == name], problems, folder, name) for name in lights]
@@ -179,12 +179,17 @@ def report(folder: Path, distance: float, places: Mapping[str, Placement] | None
     (folder / "report.md").write_text(text)
     with (folder / "all-values.csv").open("w", newline="") as file:
         writer = csv.writer(file)
+        columns = VALUES | limits.TITLES
         start = ["camera", "lens", "series", "light", "kind", "megapixels", "focal", "photos", "spread", "scale"]
-        writer.writerow([*start[:-2], "spread %", "px/mm", "seconds", "aperture", "iso", *VALUES.values()])
+        writer.writerow([*start[:-2], "spread %", "px/mm", "seconds", "aperture", "iso", *columns.values()])
         for r in rows:
             plain: dict[str, object] = dict(r)
             writer.writerow(
-                [*(plain[name] for name in start), *exposure(r["shot"]), *(r["values"].get(name) for name in VALUES)]
+                [
+                    *(plain[name] for name in start),
+                    *exposure(r["shot"]),
+                    *(r["values"].get(name) for name in columns),
+                ]
             )
     return text
 
@@ -269,6 +274,18 @@ def corner_views(items: Sequence[Pictured]) -> list[str] | None:
     return next((item["corners"] for item in items if "corners" in item and "corners" in item["values"]), None)
 
 
+def score_of(items: Sequence[Item]) -> str:
+    """Small sheets, as in ultra-wide photos, give only real detail."""
+    return "real" if all(item["values"].get("real") or 0.0 for item in items if item["values"]) else "centre"
+
+
+def typical_of(items: Sequence[Item]) -> Item:
+    """The photo in the middle."""
+    score = score_of(items)
+    scores = [value for item in items if (value := item["values"].get(score) or 0.0)] or [1.0]
+    return min(items, key=lambda item: abs((item["values"].get(score) or 0) - np.median(scores)))
+
+
 def row(key: Key, items: list[Item], grain: Noise | None) -> Row:
     cam, kind, megapixels, focal, series_name, light = key
     angles = [item["place"].angle for item in items if item["place"].angle is not None]
@@ -280,10 +297,10 @@ def row(key: Key, items: list[Item], grain: Noise | None) -> Row:
     values["grain"] = grain["grain"] if grain else None
     values["blotches"] = grain["blotches"] if grain else None
     values["colour noise"] = grain["colour_noise"] if grain else None
-    # Small sheets, as in ultra-wide photos, give only real detail.
-    score = "real" if all(item["values"].get("real") or 0.0 for item in items if item["values"]) else "centre"
+    values |= limits.limits(typical_of(items), focal)
+    score = score_of(items)
     scores = [value for item in items if (value := item["values"].get(score) or 0.0)] or [1.0]
-    typical = min(items, key=lambda item: abs((item["values"].get(score) or 0) - np.median(scores)))
+    typical = typical_of(items)
     curves = [item["curves"] for item in items if "curves" in item]
     names = [name for name in CURVES if curves and all(name in one for one in curves)]
     return {

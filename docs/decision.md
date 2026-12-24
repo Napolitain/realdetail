@@ -53,6 +53,7 @@ and are the owner's to correct.
 
 | Date | What | Why | Confidence |
 |---|---|---|---|
+| 2026-12-24 | Show the most real detail that the pixels and a perfect lens would allow, only for the camera under the pointer in the zoom chart, and in the table. | Reason not given. | "Sounds good" |
 | 2026-12-24 | The public site holds no people, places (GPS) or other personal data. Its pictures show only the chart. | Privacy. | High: "absolutely" |
 | 2026-12-24 | A private version, on our own network, keeps everything, with people and places. | It is only for us, and more data is useful. | High |
 | 2026-12-24 | One line for each camera, with menus for its lens and its aperture. | More lenses will come, and f/2.8 and f/5.6 should be easy to compare. | High |

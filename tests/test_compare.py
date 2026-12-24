@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from realdetail import compare
+from realdetail import changes, compare
 from realdetail.main import main
 from realdetail.shapes import Shot
 from realdetail.stance import Seen
@@ -245,3 +245,15 @@ def test_only_changes_are_listed(tmp_path: Path, capsys: pytest.CaptureFixture[s
     for wrong in ([*both, "--camera", "sony"], [both[0]], [both[0], str(tmp_path)]):
         with pytest.raises(SystemExit):
             main(["compare", *wrong, "--only", "changes"])
+
+
+def test_new_columns_do_not_change_every_row(tmp_path: Path) -> None:
+    for name, text in {
+        "before": "camera,focal\nsony,85\n",
+        "after": "camera,focal,Sensor limit\nsony,85,6336\n",
+    }.items():
+        (tmp_path / name).mkdir()
+        (tmp_path / name / "all-values.csv").write_text(text)
+    text = changes.document(tmp_path / "before", tmp_path / "after")
+    assert "- Same: 1 of 1 rows" in text
+    assert "- New values in each row: Sensor limit" in text

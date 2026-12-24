@@ -176,6 +176,14 @@ Keep the printed sheets, mark the place of the tripod, use the same lamps, and b
 daylight. Do not put a step right where a phone changes its processing, such as 1.5x on the
 Samsung S26 Ultra: test on both sides of it.
 
+## Limits of pixels and lens
+
+Next to real detail, the page and `all-values.csv` give two limits. *Pixels*: a photo cannot hold more
+lines than it has rows of pixels. *Perfect lens*: even one without faults blurs, because light bends at its
+aperture. That limit is where 10% of the contrast is left in green light, from the focal length, the
+aperture and what the photo shows. Contrast fades slowly, so it is no sharp border. In the zoom chart,
+point at the line of a camera to see both.
+
 ## Remembered values
 
 Measuring a large test takes many minutes, so `measure` keeps the values of each photo in `.measured`
@@ -243,6 +251,7 @@ src/realdetail/check.py      the check of the setup before a series
 src/realdetail/sheet.py      where a camera stood, from the chart
 src/realdetail/stance.py     how one photo was taken: position, angle, light
 src/realdetail/light.py      lux from exposure, and groups of similar light
+src/realdetail/limits.py     the most detail that pixels and a perfect lens would allow
 src/realdetail/fair.py       which photos count, by angle and distance
 src/realdetail/sessions.py   when a camera was moved
 src/realdetail/conditions.py the setup of a whole test, and what may have been wrong

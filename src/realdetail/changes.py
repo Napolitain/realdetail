@@ -24,12 +24,9 @@ def rows(folder: Path) -> Rows:
 
 
 def differences(before: dict[str, str], after: dict[str, str]) -> list[str]:
-    """Each value that is not the same any more."""
-    names = dict.fromkeys([*before, *after])
+    """Each value that is not the same any more, of those that both have."""
     return [
-        f"{name}: {old or '-'} → {new or '-'}"
-        for name in names
-        if (old := before.get(name, "")) != (new := after.get(name, ""))
+        f"{name}: {old or '-'} → {after[name] or '-'}" for name, old in before.items() if after.get(name, old) != old
     ]
 
 
@@ -46,5 +43,9 @@ def document(before: Path, after: Path) -> str:
         names = [name for name in here if name not in there]
         lines += [f"- {title}: {len(names)}"]
         lines += [f"  - {name}: real detail {here[name].get(SCORE) or '-'}" for name in names]
+    columns = [list(next(iter(side.values()), {})) for side in (old, new)]
+    for title, here, there in (("New", columns[1], columns[0]), ("Gone", columns[0], columns[1])):
+        if there and (names := [name for name in here if name not in there]):
+            lines.append(f"- {title} values in each row: {', '.join(names)}")
     lines.append(f"- Changed: {len(changed)}")
     return "\n".join([*lines, *(f"  - {name}: {'; '.join(found)}" for name, found in changed.items())])
