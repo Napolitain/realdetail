@@ -21,6 +21,9 @@ and are the owner's to correct.
 | 2026-12-24 | 5 photos in 1 round by default. 5 in 2 rounds, or 3 in 2, are the alternatives. | Reason not given; speed matters. | High |
 | 2026-12-24 | Slow down if the phone skips its processing. | Photos taken as a burst are worse. | High |
 | 2026-12-24 | Remove the photos of a test from the phone after comparing the copies. | They are only needed on the computer. | High |
+| 2026-12-24 | Never compare tests in different light: 5 to 10, 50 to 150, and 1,000 to 100,000 lux are groups of their own. | "Those are different scenarios." | Not stated |
+| 2026-12-24 | The median lux of a session decides its group, not a typed value. | There is no light meter yet. | Not stated |
+| 2026-12-24 | Identify sessions: from when a device is put in place. | Within one, angle and distance should hardly change, except a little on a Sony, whose zoom is turned by hand. | Not stated |
 | 2026-12-24 | Before each series, take one temporary photo, announce distance, angle and light, and delete it. | To know whether they are right before shooting. | High |
 | 2026-12-24 | Always go from the longest zoom to the widest, on all devices, and check the setup at the longest. | It is easiest there to estimate angle, distance and the rest. | Medium to high: "i think always" |
 | 2026-12-24 | Use the best settings each camera has: HEIF if possible, 10 bits, and RAW. The plan checks it. | Reason not given. | High: "must ensure" |

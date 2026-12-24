@@ -133,8 +133,10 @@ NOT_MEASURING = (
     "cameras.py",
     "check.py",
     "conditions.py",
+    "light.py",
     "main.py",
     "session.py",
+    "sessions.py",
     "settings.py",
     "site.py",
     "teardown.py",
@@ -179,8 +181,12 @@ def workers(files: list[Path]) -> int:
     return 4
 
 
-def report(folder: Path, distance: float) -> str:
-    """Measures everything in `folder`, and writes report.html, report.md and all-values.csv there."""
+def report(folder: Path, distance: float, lights: Mapping[str, tuple[str, float | None]] | None = None) -> str:
+    """Measures everything in `folder`, and writes report.html, report.md and all-values.csv there.
+
+    `lights` has the group and the lux of each photo. Photos of different groups are never compared: the
+    group with the most photos is reported in `folder`, and each other one in a folder of its own.
+    """
     names = known_cameras(folder)
     lamps = folder / "light.json"
     light = cast("dict[str, float]", json.loads(lamps.read_text())) if lamps.exists() else {}
@@ -188,23 +194,54 @@ def report(folder: Path, distance: float) -> str:
     with ProcessPoolExecutor(max_workers=workers(files)) as pool:
         results = list(pool.map(functools.partial(known, "measure", photos.measure), files))
         good = [described(result, folder, names, light) for result in results if not isinstance(result, Unmeasured)]
-        groups = sorted(grouped(good, distance).items(), key=lambda g: (g[0][1], g[0][3] // 4, g[0][0], g[0][2]))
-        noise: Callable[..., Noise | None] = functools.partial(known, "noise_of", photos.noise_of)
-        pairs = {
-            key: pool.submit(noise, *(i["path"] for i in items[-2:]))
-            for key, items in groups
-            if len(items) > 1 and items[-1]["values"]
-        }
-        grains = {key: job.result() for key, job in pairs.items()}
+        by_light = apart(good, folder, lights or {})
+        problems = [failure for result in results if (failure := failed(result, folder)) is not None]
+        texts = [
+            compare(items, problems, folder, out, distance, names, pool) for out, items in by_light.items() if items
+        ]
+    return "\n".join(texts)
+
+
+def apart(good: list[Item], folder: Path, lights: Mapping[str, tuple[str, float | None]]) -> dict[Path, list[Item]]:
+    """The photos of each group of light, by the folder for its report. The largest group comes first."""
+    groups: dict[str, list[Item]] = defaultdict(list)
+    known_groups = {name for name, _ in lights.values()}
+    other = known_groups.pop() if len(known_groups) == 1 else "unknown light"
+    for item in good:
+        name, about = lights.get(str(item["path"].relative_to(folder)), (other, None))
+        item["lux"] = item["lux"] or about
+        groups[name].append(item)
+    order = sorted(groups, key=lambda name: -len(groups[name]))
+    return {folder / name.replace(" ", "-") if at else folder: groups[name] for at, name in enumerate(order)}
+
+
+def compare(
+    good: list[Item],
+    problems: list[Failure],
+    folder: Path,
+    out: Path,
+    distance: float,
+    names: dict[str, Known],
+    pool: ProcessPoolExecutor,
+) -> str:
+    """Writes the report of photos taken in similar light to the folder `out`."""
+    out.mkdir(exist_ok=True)
+    groups = sorted(grouped(good, distance).items(), key=lambda g: (g[0][1], g[0][3] // 4, g[0][0], g[0][2]))
+    noise: Callable[..., Noise | None] = functools.partial(known, "noise_of", photos.noise_of)
+    pairs = {
+        key: pool.submit(noise, *(i["path"] for i in items[-2:]))
+        for key, items in groups
+        if len(items) > 1 and items[-1]["values"]
+    }
+    grains = {key: job.result() for key, job in pairs.items()}
     rows = [row(key, items, grains.get(key)) for key, items in groups]
-    problems = [failure for result in results if (failure := failed(result, folder)) is not None]
     for r in rows:
         r["doubt"], r["limit"] = doubtful(r), [n for n in SHARPNESS if at_limit(r, n)]
-    write(folder, rows, problems, COLUMNS | REAL, names)
+    write(folder, out, rows, problems, COLUMNS | REAL, names)
     rows = [r for r in rows if r["values"]["centre"] is not None or r["values"]["real"] is not None]
     text = "\n".join(document(rows, problems, folder))
-    (folder / "report.md").write_text(text)
-    with (folder / "all-values.csv").open("w", newline="") as file:
+    (out / "report.md").write_text(text)
+    with (out / "all-values.csv").open("w", newline="") as file:
         writer = csv.writer(file)
         start = ["camera", "lens", "series", "kind", "megapixels", "focal", "photos", "spread", "scale"]
         writer.writerow([*start[:-2], "spread %", "px/mm", "seconds", "aperture", "iso", *VALUES.values()])
@@ -445,9 +482,14 @@ def lines_of(rows: list[Row], names: dict[str, Known]) -> Iterator[Line]:
 
 
 def write(
-    folder: Path, rows: list[Row], problems: list[Failure], titles: dict[str, str], names: dict[str, Known]
+    folder: Path,
+    out: Path,
+    rows: list[Row],
+    problems: list[Failure],
+    titles: dict[str, str],
+    names: dict[str, Known],
 ) -> None:
-    """Writes report.html."""
+    """Writes report.html to `out`, with the remarks in `folder`."""
     file = folder / "notes.md"
     notes = [line[2:] for line in file.read_text().splitlines() if line[:2] == "- "] if file.exists() else []
     data: Report = {
@@ -461,4 +503,4 @@ def write(
     }
     text = json.dumps(data, ensure_ascii=False, default=float).replace("<", "\\u003c")
     template = Path(__file__).with_name("page.html").read_text()
-    (folder / "report.html").write_text(template.replace("/*DATA*/null", text))
+    (out / "report.html").write_text(template.replace("/*DATA*/null", text))

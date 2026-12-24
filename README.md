@@ -127,6 +127,21 @@ this holds, and otherwise stays, with the reason:
 lux, distance, where each camera stood and how it was turned, its exposure and file formats, a
 table to repeat it, and what may have been wrong. It also says how far to trust each value.
 
+**Sessions.** `setup.md` also lists the sessions: what a camera took from being put in place until it
+was moved, or until the light changed. A move shows as a roll of over 0.25 degrees, a turn of over
+0.7 degrees, or another distance by over 1% (3% with a zoom ring). Each lens is only compared with
+itself.
+
+**Light groups.** Photos taken at 5 to 10, 50 to 150, and 1,000 to 100,000 lux are different tests,
+and `measure` never compares them. The group with the most photos is reported in FOLDER, and each
+other one in its own folder, such as `FOLDER/5-10-lux/`. No light meter is needed: the group comes from
+the median of the cameras in the same light, each counting once. For a light between groups, what
+`light.json` says decides. Without that, those photos get a report of their own.
+
+One camera alone can be wrong by a factor of 3, but always in the same way. For a test with only one
+or two cameras, give an earlier test with at least three, taken in one light:
+`--light-from EARLIER_FOLDER`. It needs a `setup.json`, which `realdetail setup` writes.
+
 Keep the printed sheets, mark the place of the tripod, use the same lamps, and block
 daylight. Do not put a step right where a phone changes its processing, such as 1.5x on the
 Samsung S26 Ultra: test on both sides of it.
@@ -189,6 +204,8 @@ src/realdetail/teardown.py   removing safely copied photos from a phone
 src/realdetail/check.py      the check of the setup before a series
 src/realdetail/sheet.py      where a camera stood, from the chart
 src/realdetail/stance.py     how one photo was taken: position, angle, light
+src/realdetail/light.py      lux from exposure, and groups of similar light
+src/realdetail/sessions.py   when a camera was moved
 src/realdetail/conditions.py the setup of a whole test, and what may have been wrong
 src/realdetail/cameras.py    groups photos and writes the report
 src/realdetail/page.html     the page, one file without other libraries

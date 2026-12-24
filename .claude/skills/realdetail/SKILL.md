@@ -53,8 +53,10 @@ description: Runs lab-style camera tests from photos of a printed chart and buil
 - `+` is the most that the pixels can hold. `(?)` is uncertain.
 - Say which values are estimated or cropped. Differences of a few percent can be chance.
 - Ultra-wide photos on the A4 chart give only real detail, because the squares are small.
-- Lux is typed into `light.json`. Estimated from exposure, as in `setup.md`, it is only right
-  within a factor of about two.
+- Lux is worked out from the exposure, as the median of the cameras. One camera alone can be wrong by a
+  factor of 3: use `--light-from` with an earlier test of several cameras. If `setup` says that a light
+  is in no group, ask the person, and write the answer into `light.json`.
+- Never compare photos from different light groups. `measure` reports each group apart.
 
 ## Publishing
 

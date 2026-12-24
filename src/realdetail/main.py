@@ -20,6 +20,8 @@ def main(arguments: list[str] | None = None) -> int:
     past.add_argument("folder", type=Path)
     past.add_argument("--distance", type=float, default=2210, help="mm from the lens to the wall")
     past.add_argument("--paper", choices=chart.PAPERS, default="a4", help="size of the printed sheets")
+    for command in (folder, past):
+        command.add_argument("--light-from", type=Path, help="earlier test of several cameras, to correct the lux")
     web = commands.add_parser("site", help="build the public website of a measured folder, without private data")
     web.add_argument("folder", type=Path)
     web.add_argument("out", type=Path)
@@ -28,6 +30,9 @@ def main(arguments: list[str] | None = None) -> int:
     test.add_argument("--camera", default="", help="folder of the only camera to use now")
     test.add_argument("--anyway", action="store_true", help="go on if the check of the setup finds something wrong")
     options = parser.parse_args(arguments)
+    earlier = getattr(options, "light_from", None)
+    if earlier is not None and not (earlier.expanduser() / "setup.json").exists():
+        parser.error(f"run `realdetail setup {earlier}` first")
     if options.command == "charts":
         chart.write_all(options.folder.expanduser())
         print(f"Wrote the charts to {options.folder}")
@@ -41,21 +46,24 @@ def main(arguments: list[str] | None = None) -> int:
             print(f"stopped: {problem}")
             return 1
     elif options.command == "setup":
-        return setup(options.folder.expanduser(), options.distance, options.paper)
+        return setup(options.folder.expanduser(), options.distance, options.paper, options.light_from)[0]
     else:
+        path = options.folder.expanduser()
+        # The setup comes first, because photos taken in different light are reported apart.
+        code, found = setup(path, options.distance, options.paper, options.light_from)
+        lights = {photo: (one.group, one.lux) for one in found.sessions for photo in one.photos} if found else {}
         # The program counts in mm of the A4 chart.
-        distance = options.distance / chart.PAPERS[options.paper].size
-        print(cameras.report(options.folder.expanduser(), distance))
-        return setup(options.folder.expanduser(), options.distance, options.paper)
+        print(cameras.report(path, options.distance / chart.PAPERS[options.paper].size, lights))
+        return code
     return 0
 
 
-def setup(folder: Path, distance: float, paper: str) -> int:
+def setup(folder: Path, distance: float, paper: str, earlier: Path | None) -> tuple[int, conditions.Setup | None]:
     """Writes how a test was set up, and prints what may have been wrong."""
-    found = conditions.write(folder, distance, paper)
+    found = conditions.write(folder, distance, paper, earlier.expanduser() if earlier is not None else None)
     if found is None:
         print("no photo shows the chart, so nothing is known about the setup")
-        return 1
+        return 1, None
     print(f"Wrote {folder / 'setup.md'}. What may have been wrong:")
     print("\n".join(f"- {why}" for why in found.doubts) or "- nothing was noticed")
-    return 0
+    return 0, found

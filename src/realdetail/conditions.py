@@ -13,13 +13,14 @@ How far each value can be trusted:
 - Distance comes from the focal length in the file and the part of the wall that is visible. Makers
   round focal lengths, so it is right within about 5%. `width` in the table has no such error.
 - Light comes from the exposure and the brightness of the paper. Makers rate ISO differently, so lux
-  is right within a factor of about three, but changes seen by one camera are right within some percent.
+  is right within a factor of about three for one camera, and better for the median of several. Changes
+  seen by one camera are right within some percent.
 """
 
 import functools
 import json
 from collections import defaultdict
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -27,17 +28,15 @@ from typing import cast
 
 import numpy as np
 
-from realdetail import chart, settings
-from realdetail.cameras import DIAGONAL, known, series, workers
+from realdetail import chart, light, sessions, settings
+from realdetail.cameras import DIAGONAL, known, known_cameras, lux_of, series, workers
+from realdetail.light import CLIPPED, lux, middle
 from realdetail.photos import FINISHED, RAW
 from realdetail.shapes import Point
 from realdetail.stance import Seen, look
 
-PAPER = 0.85  # part of the light that white paper gives back
-# Luminance in cd/m2 = this x brightness x aperture2 / (seconds x ISO), from the ISO 12232 definitions:
-# RAW files are full at 78 / ISO lux seconds, and finished photos show 10 / ISO as 18% grey.
-BRIGHT = {"RAW": 78 / 0.65, "finished": 10 / 0.65 / 0.18}
-CLIPPED, DIM = 0.95, 0.05  # brightness of white paper
+DIM = 0.05  # brightness of white paper
+MISREAD = 1.5  # times the distance that a file may suggest
 SLOW = 1 / 20  # seconds; slower photos were blurred by small shakes
 TURNED = 1.0  # degrees between a camera and the others
 LENS = 1.0  # degrees that a lens can add if only the middle sheet is in view
@@ -75,24 +74,42 @@ class Step:
 
 
 @dataclass
+class Lit:
+    """One light, and who took photos in it. Photos of different groups are never compared."""
+
+    group: str
+    lux: int | None
+    typed: float | None  # what light.json says
+    sure: bool
+    cameras: list[str]
+
+
+@dataclass
+class Placed:
+    """One session: what a camera took from being put in place until it was moved."""
+
+    camera: str
+    start: str
+    end: str
+    photos: list[str]
+    lux: int | None
+    light: int  # its place in the list of lights
+    group: str
+    why: str  # it is not the same session as the one before
+
+
+@dataclass
 class Setup:
     """How a test was set up, as far as its photos tell."""
 
     distance: float
     distance_seen: list[float]
-    lux: list[float]
     times: list[str]
+    lights: list[Lit]
+    sessions: list[Placed]
+    lenses: dict[str, float]  # how many times too bright each lens says it is
     steps: list[Step]
     doubts: list[str]
-
-
-def lux(one: Seen) -> float | None:
-    """The light on the wall, or None if the exposure is unknown or the paper is clipped."""
-    shot = one.shot
-    if not (shot["seconds"] and shot["aperture"] and shot["iso"]) or not 0 < one.light < CLIPPED:
-        return None
-    luminance = BRIGHT[one.kind] * one.light * shot["aperture"] ** 2 / (shot["seconds"] * shot["iso"])
-    return float(np.pi * luminance / PAPER)
 
 
 def distances(seen: Iterable[tuple[str, Seen]], size: float) -> dict[str, float]:
@@ -107,12 +124,6 @@ def distances(seen: Iterable[tuple[str, Seen]], size: float) -> dict[str, float]
             far = one.focal * one.width * size / DIAGONAL
             widest[camera][round(one.focal)] = max(far, widest[camera].get(round(one.focal), 0))
     return {camera: float(np.median(list(by.values()))) for camera, by in widest.items()}
-
-
-def middle(values: Iterable[float | None]) -> float | None:
-    """The median of the known values."""
-    found = [value for value in values if value is not None]
-    return float(np.median(found)) if found else None
 
 
 def step(camera: str, name: str, group: Sequence[Seen], distance: float, size: float) -> Step:
@@ -151,19 +162,19 @@ def step(camera: str, name: str, group: Sequence[Seen], distance: float, size: f
     return row
 
 
-def steps(seen: Sequence[Seen], folder: Path, distance: float, size: float) -> list[Step]:
-    """Photos of the same camera, series, format and zoom together."""
-    groups: dict[tuple[str, str, str, int], list[list[Seen]]] = defaultdict(list)
+def steps(seen: Sequence[Seen], folder: Path, distance: float, size: float, lights: Mapping[Path, str]) -> list[Step]:
+    """Photos of the same camera, series, light, format and zoom together."""
+    groups: dict[tuple[str, str, str, str, int], list[list[Seen]]] = defaultdict(list)
     for one in sorted(seen, key=lambda one: one.width):
         camera = one.path.relative_to(folder).parts[0]
-        alike = groups[camera, series(one.path, folder), one.kind, round(one.megapixels)]
+        alike = groups[camera, series(one.path, folder), lights[one.path], one.kind, round(one.megapixels)]
         if alike and one.width / alike[-1][0].width < 1.05:
             alike[-1].append(one)
         else:
             alike.append([one])
     return [
         step(camera, name, group, distance, size)
-        for (camera, name, _, _), several in sorted(groups.items())
+        for (camera, name, _, _, _), several in sorted(groups.items())
         for group in several
     ]
 
@@ -231,40 +242,115 @@ def light_changes(seen: Sequence[tuple[str, Seen]]) -> dict[str, list[str]]:
     return found
 
 
-def lights_of(seen: Sequence[tuple[str, Seen]], kind: str) -> dict[str, float]:
-    """The lux that each camera suggests with one kind of file."""
-    values = {name: middle(lux(one) for camera, one in seen if camera == name and one.kind == kind) for name, _ in seen}
-    return {name: value for name, value in values.items() if value is not None}
+def misread(one: Seen, distance: float, size: float) -> bool:
+    """Whether something else was taken for the middle sheet: the photo seems far wider than its file says."""
+    return one.focal * one.width * size / DIAGONAL > MISREAD * distance
 
 
-def work_out(seen: Sequence[Seen], folder: Path, distance: float, size: float, typed: dict[str, float]) -> Setup:
-    """The whole setup, from what each photo tells."""
+def placed(
+    named: Sequence[tuple[str, Seen]],
+    folder: Path,
+    typed: dict[str, float],
+    known_errors: Mapping[str, float],
+    fixed: Collection[str],
+) -> tuple[list[Placed], list[Lit]]:
+    """The sessions of all cameras, and the different lights they were taken in."""
+    found = [
+        (camera, session)
+        for camera in dict.fromkeys(camera for camera, _ in named)
+        for session in sessions.sessions([one for other, one in named if other == camera], camera in fixed)
+    ]
+    levels = [light.level(camera, session.photos, known_errors) for camera, session in found]
+    numbers = light.alike(levels)
+    lights = []
+    names = {}
+    order = sorted(set(numbers))
+    for number in order:
+        some = [at for at, other in enumerate(numbers) if other == number]
+        about = light.typical((found[at][0], levels[at]) for at in some)
+        paths = [one.path.relative_to(folder) for at in some for one in found[at][1].photos]
+        said = middle(lux_of(path, typed) for path in paths)
+        names[number], sure = light.group(about, said)
+        cameras = sorted({found[at][0] for at in some})
+        lights.append(Lit(names[number], None if about is None else round(about), said, sure, cameras))
+    places = [
+        Placed(
+            camera=camera,
+            start=session.photos[0].time,
+            end=session.photos[-1].time,
+            photos=[str(one.path.relative_to(folder)) for one in session.photos],
+            lux=None if level is None else round(level),
+            light=order.index(number),
+            group=names[number],
+            why=session.why,
+        )
+        for (camera, session), level, number in zip(found, levels, numbers, strict=True)
+    ]
+    return places, lights
+
+
+def light_doubts(lights: Sequence[Lit], known_errors: Mapping[str, float]) -> list[str]:
+    """What is unsure about the light."""
+    found = []
+    for one in lights:
+        if not one.sure:
+            found.append(f"{one.group}: in no group, so it is compared with nothing else. Write the lux in light.json")
+        elif one.typed is not None and one.lux is not None and not 1 / 3 < one.typed / one.lux < 3:
+            found.append(f"light.json says {one.typed:g} lux, but it looks like {one.lux} lux")
+        if len(one.cameras) < light.ENOUGH_CAMERAS and not known_errors:
+            found.append(f"{one.group}: only from {' and '.join(one.cameras)}, so it can be wrong by a factor of 3")
+    return found
+
+
+def work_out(
+    seen: Sequence[Seen],
+    folder: Path,
+    distance: float,
+    size: float,
+    typed: dict[str, float],
+    known_errors: Mapping[str, float] | None = None,
+    fixed: Collection[str] = (),
+) -> Setup:
+    """The whole setup, from what each photo tells. `known_errors` of lenses come from an earlier test."""
+    errors = known_errors or {}
+    wrong = [one for one in seen if misread(one, distance, size)]
+    seen = [one for one in seen if not misread(one, distance, size)]
     named = [(one.path.relative_to(folder).parts[0], one) for one in seen]
-    rows = steps(seen, folder, distance, size)
+    places, lights = placed(named, folder, typed, errors, fixed)
+    groups = {folder / path: place.group for place in places for path in place.photos}
+    lit_by = {folder / path: place.light for place in places for path in place.photos}
+    rows = steps(seen, folder, distance, size, groups)
     angled = [(row.sideways, row.upright) for row in rows if row.sideways is not None and row.upright is not None]
     usual = (middle(at[0] for at in angled) or 0.0, middle(at[1] for at in angled) or 0.0)
     far = distances(named, size)
-    # The contrast curve of finished photos is unknown, so they count only without any RAW file.
-    lights = lights_of(named, "RAW") or lights_of(named, "finished")
-    problems = together(rows, usual)
-    about = [light_changes(named), formats(rows)]
-    problems = [f"{camera}: {why}" for some in about for camera, all_of in some.items() for why in all_of] + problems
     typical = middle(far.values())
-    problems = [
+    problems = light_doubts(lights, errors)
+    if typical is not None and abs(typical / distance - 1) > AWAY:
+        problems.append(f"the distance is given as {distance:g} mm, but looks like {typical:.0f} mm")
+    problems += [
         f"{camera}: its files suggest {value:.0f} mm, but those of all cameras {typical:.0f} mm"
         for camera, value in far.items()
         if typical is not None and abs(value / typical - 1) > AWAY
-    ] + problems
-    seen_light = middle(lights.values())
-    if typical is not None and abs(typical / distance - 1) > AWAY:
-        problems.insert(0, f"the distance is given as {distance:g} mm, but looks like {typical:.0f} mm")
-    if seen_light is not None and "" in typed and not 1 / 3 < typed[""] / seen_light < 3:
-        problems.insert(0, f"light.json says {typed['']:g} lux, but it looks like {seen_light:.0f} lux")
+    ]
+    about = [light_changes([(c, one) for c, one in named if lit_by[one.path] == at]) for at in range(len(lights))]
+    about.append(formats(rows))
+    problems += [f"{camera}: {why}" for some in about for camera, all_of in some.items() for why in all_of]
+    problems += together(rows, usual)
+    if wrong:
+        some = ", ".join(sorted({f"{one.path.relative_to(folder).parts[0]} at {one.focal:g} mm" for one in wrong}))
+        problems.append(f"{some}: the middle sheet is not all in view, so these photos are left out here")
+    usable = [lit for lit in lights if lit.lux is not None]
+    learnt = {}
+    # Only one light with several cameras tells how far each of them is off.
+    if len(usable) == 1 and usable[0].lux is not None and len(usable[0].cameras) >= light.ENOUGH_CAMERAS:
+        learnt = light.corrections(named, usable[0].lux)
     return Setup(
         distance=distance,
         distance_seen=[round(at) for at in spread(far.values())],
-        lux=[round(at, 1) for at in spread(lights.values())],
         times=sorted(one.time for one in seen if one.time)[:: max(sum(bool(one.time) for one in seen) - 1, 1)],
+        lights=lights,
+        sessions=places,
+        lenses=learnt,
         steps=rows,
         doubts=problems,
     )
@@ -285,12 +371,13 @@ def speed(seconds: float) -> str:
     return f"1/{1 / seconds:.0f}" if 0 < seconds < 0.4 else f"{seconds:g}"
 
 
-def document(setup: Setup, typed: dict[str, float]) -> str:
+def document(setup: Setup) -> str:
     """setup.md."""
     lines = ["# Setup of this test, worked out from its photos", ""]
-    if setup.lux:
-        said = f", and light.json says {typed['']:g}" if "" in typed else ""
-        lines.append("- Light: about {:.0f} lux; single cameras say {:.0f} to {:.0f}{}.".format(*setup.lux, said))
+    for one in setup.lights:
+        about = "unknown" if one.lux is None else f"about {one.lux} lux"
+        said = f"; light.json says {one.typed:g}" if one.typed is not None else ""
+        lines.append(f"- Light: {about}, from {len(one.cameras)} cameras{said}. Group: {one.group}.")
     if setup.distance_seen:
         lines.append(
             "- Distance: {:.0f} mm was given. The files suggest {:.0f} mm; single cameras {:.0f} to {:.0f}.".format(
@@ -299,6 +386,19 @@ def document(setup: Setup, typed: dict[str, float]) -> str:
         )
     if setup.times:
         lines.append(f"- Taken: {' to '.join(setup.times)}, by the clocks of the cameras.")
+    lines += [
+        "",
+        "## Sessions",
+        "",
+        "From when a camera was put in place until it was moved, or the light changed.",
+        "",
+        "| Camera | From | To | Photos | Lux | Group | New because |",
+        "|---" * 7 + "|",
+    ]
+    for place in setup.sessions:
+        about = "-" if place.lux is None else str(place.lux)
+        cells = [place.camera, place.start, place.end, len(place.photos), about, place.group, place.why or "-"]
+        lines.append(f"| {' | '.join(map(str, cells))} |")
     lines += [
         "",
         "## To repeat it",
@@ -352,8 +452,19 @@ def read(files: Sequence[Path]) -> list[Seen]:
     return [one for one in found if one is not None]
 
 
-def write(folder: Path, distance: float, paper: str) -> Setup | None:
-    """Writes setup.md and setup.json for a folder of photos, or nothing if no photo shows the chart."""
+def lens_errors(earlier: Path | None) -> dict[str, float]:
+    """How far the lenses were off in an earlier test, from its setup.json."""
+    if earlier is None:
+        return {}
+    kept = cast("dict[str, dict[str, float]]", json.loads((earlier / "setup.json").read_text()))
+    return kept.get("lenses", {})
+
+
+def write(folder: Path, distance: float, paper: str, earlier: Path | None = None) -> Setup | None:
+    """Writes setup.md and setup.json for a folder of photos, or nothing if no photo shows the chart.
+
+    The light seen by a single camera is much more exact with an `earlier` test of several cameras.
+    """
     size = chart.PAPERS[paper].size
     lamps = folder / "light.json"
     typed = cast("dict[str, float]", json.loads(lamps.read_text())) if lamps.exists() else {}
@@ -361,7 +472,8 @@ def write(folder: Path, distance: float, paper: str) -> Setup | None:
     seen = read(files)
     if not seen:
         return None
-    setup = work_out(seen, folder, distance, size, typed)
-    (folder / "setup.md").write_text(document(setup, typed))
+    fixed = [name for name, about in known_cameras(folder).items() if isinstance(about.get("lenses"), list)]
+    setup = work_out(seen, folder, distance, size, typed, lens_errors(earlier), fixed)
+    (folder / "setup.md").write_text(document(setup))
     (folder / "setup.json").write_text(json.dumps(asdict(setup), indent=4) + "\n")
     return setup

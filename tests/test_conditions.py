@@ -70,8 +70,10 @@ def test_doubts_name_what_was_wrong() -> None:
     good = Stand((0.0, 0.0), (0.0, 0.0), 0.0)
     turned = good._replace(turn=(0.05 / 2210, 0.0))
     photos_seen = [seen(f"/test/good{n}/{i}.dng")._replace(stand=good) for n in range(3) for i in range(5)]
-    photos_seen += [seen("/test/bad/1.dng")._replace(stand=turned, shot={**SHOT, "seconds": 0.25}, sides=(0.5, -0.5))]
-    photos_seen += [seen("/test/bad/2.dng")._replace(stand=turned, light=0.4, sides=(0.5, -0.5))]
+    photos_seen += [
+        seen("/test/bad/1.dng")._replace(stand=turned, shot={**SHOT, "seconds": 0.25, "iso": 16}, sides=(0.5, -0.5))
+    ]
+    photos_seen += [seen("/test/bad/2.dng")._replace(stand=turned, light=0.35, sides=(0.5, -0.5))]
     photos_seen += [seen("/test/white/1.jpg")._replace(kind="finished", light=0.99, bits=8, focal=50.0)]
     setup = conditions.work_out(photos_seen, folder, 2210, 1.0, {"": 1000.0})
     text = "\n".join(setup.doubts)
@@ -89,7 +91,7 @@ def test_doubts_name_what_was_wrong() -> None:
     ):
         assert part in text
     assert "good0 at" not in text
-    assert "| bad  x2 |" in conditions.document(setup, {})
+    assert "| bad  x2 |" in conditions.document(setup)
 
 
 def test_setup_command_writes_both_files(
