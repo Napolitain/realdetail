@@ -5,7 +5,8 @@ FOLDER/names.json may describe the cameras, in the order of their colours:
 `lenses` are the real focal lengths of a phone, whose other photos are cropped, or "zoom" for a
 camera with one real lens. A camera that "changes lenses" gets one line for each lens that its
 files name. Cameras without photos are listed as still to come. FOLDER/notes.md may hold
-remarks, one on each line starting with "- ".
+remarks, one on each line starting with "- ". FOLDER/light.json may give the light on the wall in
+lux, for everything or for some folders: {"": 80, "a camera/jpeg-outside": 20000}.
 
 Changing this file keeps the remembered measurements, because photos.py does the measuring.
 """
@@ -70,6 +71,12 @@ def focal_length(written, seen, lenses=()):
     return next((mm for mm in lenses if abs(mm / seen - 1) < 0.04), seen)
 
 
+def lux_of(path, light):
+    """The light of the longest folder in `light` that holds the photo, or None."""
+    fits = [folder for folder in light if not folder or path.is_relative_to(folder)]
+    return light[max(fits, key=len)] if fits else None
+
+
 def grouped(results, distance):
     """Photos with the same camera, lens, kind, size and focal length."""
     groups = defaultdict(list)
@@ -131,6 +138,7 @@ def workers(files):
 def report(folder, distance):
     """Measures everything in `folder`, and writes report.html, report.md and all-values.csv there."""
     names = known_cameras(folder)
+    light = json.loads((folder / "light.json").read_text()) if (folder / "light.json").exists() else {}
     files = [p for p in sorted(folder.rglob("*")) if p.suffix.lower() in RAW | FINISHED]
     with ProcessPoolExecutor(max_workers=workers(files)) as pool:
         results = list(pool.map(functools.partial(known, photos.measure), files))
@@ -138,6 +146,7 @@ def report(folder, distance):
             item["camera"] = item["path"].relative_to(folder).parts[0]
             item["series"] = series(item["path"], folder)
             item["stated"], item["lens"], item["reach"], item["shot"] = lens(item["path"])
+            item["lux"] = lux_of(item["path"].relative_to(folder), light)
             about = names.get(item["camera"], {})
             item["lenses"] = about["lenses"] if isinstance(about.get("lenses"), list) else []
             # On a camera that changes lenses, every lens is compared on its own.
@@ -197,6 +206,7 @@ def row(key, items, grain):
         "crop": typical["crop"],
         "corners": typical.get("corners") or next((i["corners"] for i in items if i.get("corners")), None),
         "shot": typical["shot"],
+        "lux": typical["lux"],
         "view": typical["view"],
         "lines": typical["lines"],
         "curves": {name: np.median([one[name] for one in curves], axis=0).round(4).tolist() for name in names},

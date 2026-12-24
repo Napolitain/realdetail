@@ -250,6 +250,10 @@ def whole_report():
         shot = cameras.lens(folder / "zoom.jpg")[3]
         (Path(home) / "names.json").write_text('{"made-up": {"name": "Made up", "changes lenses": true}}')
         lenses = cameras.report(Path(home), 2210)
+        (Path(home) / "light.json").write_text('{"": 80, "made-up/jpeg": 20000}')
+        cameras.report(Path(home), 2210)
+        lit = (Path(home) / "report.html").read_text()
+    lamps = {"": 80, "one/jpeg": 500}
     frequencies = np.linspace(0.01, 0.6, 2000)
     contrast = np.exp(-2 * (np.pi * blur * frequencies) ** 2) * np.sinc(frequencies)
     true = float(frequencies[np.argmax(contrast < 0.5)]) * 2 * light.shape[0]
@@ -274,6 +278,10 @@ def whole_report():
         close("four different corner close-ups", len(set(corners)), 4, 0),
         close("corner close-ups are on the page", sum(corner in page for corner in corners), 4, 0),
         close("exposure comes from the file", int(shot == {"seconds": 0.01, "aperture": 2.8, "iso": 200}), 1, 0),
+        close("light of the longest folder", cameras.lux_of(Path("one/jpeg/a.jpg"), lamps), 500, 0),
+        close("light of everything else", cameras.lux_of(Path("one/jpeg-2/a.jpg"), lamps), 80, 0),
+        close("no light without the file", int(cameras.lux_of(Path("one/a.jpg"), {}) is None and '"lux": null' in page), 1, 0),
+        close("light is on the page", int('"lux": 20000' in lit), 1, 0),
         close("the page has the data and pictures", int("made-up" in page and page.count("data:image/") == 8), 1, 0),
     ]
 
