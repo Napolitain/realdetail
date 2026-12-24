@@ -1,3 +1,5 @@
+import hashlib
+import shlex
 from collections.abc import Callable
 from pathlib import Path
 from typing import TypedDict
@@ -70,6 +72,9 @@ class Fake:
         self.count += 1
         return [save(folder / f"{self.count:04}.jpg", self.spoil(self.count, self.views[int(self.zoom)]))]
 
+    def finish(self, say: Callable[[str], None]) -> None:
+        say(f"finished after {self.count}")
+
 
 def test_bad_photos_are_taken_again_and_kept_aside(tmp_path: Path, views: dict[int, Floats]) -> None:
     def spoil(number: int, light: Floats) -> Floats:
@@ -80,14 +85,15 @@ def test_bad_photos_are_taken_again_and_kept_aside(tmp_path: Path, views: dict[i
 
     test, said = plan(tmp_path), []
     camera = Fake(views, spoil)
-    session.go(test, say=said.append, connect=lambda _: camera)
+    session.go(test, say=said.append, connect=lambda *_: camera)
     assert camera.count == 2 * 2 * 2 + 2
     assert sum("something moved into the view" in line for line in said) == 1
     assert sum("the middle sheet was not found" in line for line in said) == 1
     assert len(list((tmp_path / "test-not-used").rglob("*.jpg"))) == 2
     assert len(list((tmp_path / "test").rglob("*.jpg"))) == 8
+    assert "finished after 10" in said
     # Starting again takes nothing more.
-    session.go(test, say=said.append, connect=lambda _: camera)
+    session.go(test, say=said.append, connect=lambda *_: camera)
     assert camera.count == 10
     names = {cameras.series(file, tmp_path / "test") for file in (tmp_path / "test").rglob("*.jpg")}
     assert names == {"jpeg"}
@@ -96,7 +102,7 @@ def test_bad_photos_are_taken_again_and_kept_aside(tmp_path: Path, views: dict[i
 def test_wrong_zoom_stops_after_three_tries(tmp_path: Path, views: dict[int, Floats]) -> None:
     camera = Fake({35: views[50], 50: views[50]}, lambda _, light: light)
     with pytest.raises(session.Problem, match="taken at 50 mm instead of 35 mm"):
-        session.go(plan(tmp_path), say=lambda _: None, connect=lambda _: camera)
+        session.go(plan(tmp_path), say=lambda _: None, connect=lambda *_: camera)
     assert camera.count == session.TRIES
 
 
@@ -140,8 +146,9 @@ def test_differences_name_each_change() -> None:
 class Android:
     """Answers like adb, and refuses everything that the program must never do."""
 
-    def __init__(self, front: str) -> None:
-        self.front, self.files, self.taps = front, {"/sdcard/DCIM/old.jpg": 5}, []
+    def __init__(self, front: str = "camera.app", ends: tuple[str, ...] = ("jpg",)) -> None:
+        self.front, self.ends, self.taps, self.now, self.broken = front, ends, [], 1_798_000_000, False
+        self.files = {"/sdcard/DCIM/old.jpg": (b"holiday", 1_700_000_000)}
 
     def __call__(self, *words: str, seconds: float = 0) -> str:
         match words:
@@ -149,27 +156,102 @@ class Android:
                 return f"  mCurrentFocus=Window{{1 u0 {self.front}/Main}}\n"
             case ("adb", "shell", "input", "tap", x, y):
                 self.taps.append((x, y))
-                self.files[f"/sdcard/DCIM/new {len(self.taps)}.jpg"] = 100
+                self.now += 10
+                for end in self.ends:
+                    self.files[f"/sdcard/DCIM/it's {len(self.taps)}.{end}"] = (f"{self.now}{end}".encode(), self.now)
                 return ""
-            case ("adb", "shell", command) if command.startswith("find /sdcard/DCIM -type f -exec stat"):
-                return "".join(f"{size} {path}\n" for path, size in self.files.items())
-            case ("adb", "pull", "-a", _, target):
-                Path(target).write_text("photo")
+            case ("adb", "shell", command):
+                return self.shell(command)
+            case ("adb", "pull", "-a", path, target):
+                Path(target).write_bytes(b"half" if self.broken else self.files[path][0])
                 return ""
+            case ("adb", "get-serialno"):
+                return "PHONE\n"
             case _:
                 raise AssertionError(f"not allowed: {words}")
+
+    def shell(self, command: str) -> str:
+        match shlex.split(command):
+            case ["find", "/sdcard/DCIM", "-type", "f", "-exec", "stat", *_]:
+                return "".join(f"{len(data)} {time} {path}\n" for path, (data, time) in self.files.items())
+            case ["date", "+%s %z"]:
+                return f"{self.now} +0100\n"
+            case ["sha256sum", path]:
+                return f"{hashlib.sha256(self.files[path][0]).hexdigest()}  {path}\n"
+            case ["rm", path]:
+                del self.files[path]
+                return ""
+            case _:
+                raise AssertionError(f"not allowed: {command}")
 
 
 def test_phone_is_tapped_only_in_the_camera_app(tmp_path: Path) -> None:
     device = plan(tmp_path).cameras[0]
     other = Android("messages.app")
     with pytest.raises(session.Problem, match="open the camera app"):
-        session.Phone(device, other).prepare(device.steps[0])
+        session.Phone(device, tmp_path, other).prepare(device.steps[0])
     assert other.taps == []
-    phone = Android("camera.app")
-    files = session.Phone(device, phone).shoot(tmp_path)
-    assert [file.name for file in files] == ["new 1.jpg"]
+    files = session.Phone(device, tmp_path, Android()).shoot(tmp_path)
+    assert [file.name for file in files] == ["it's 1.jpg"]
     assert files[0].exists()
+
+
+def test_phone_loses_only_the_photos_of_the_test_and_keeps_doubtful_ones(tmp_path: Path) -> None:
+    test = plan(tmp_path)
+    test.folder.mkdir()
+    android, said = Android(), []
+    phone = session.Phone(test.cameras[0], test.folder, android)
+    one, two, three = (phone.shoot(test.folder)[0] for _ in range(3))
+    # The first was set aside as a bad photo, the second was damaged here, and the person took one more.
+    aside = tmp_path / "test-not-used"
+    aside.mkdir()
+    one.rename(aside / one.name)
+    two.write_bytes(b"x" * two.stat().st_size)
+    android.files["/sdcard/DCIM/mine.jpg"] = (b"mine", android.now)
+    phone.finish(said.append)
+    assert set(android.files) == {"/sdcard/DCIM/old.jpg", "/sdcard/DCIM/mine.jpg", f"/sdcard/DCIM/{two.name}"}
+    assert three.exists()
+    assert "removed 2 files" in said[0]
+    assert "no identical copy" in said[1]
+
+
+def test_phone_keeps_its_photos_if_the_plan_says_so(tmp_path: Path) -> None:
+    device = plan(tmp_path).cameras[0]
+    device.keep = True
+    android = Android()
+    phone = session.Phone(device, tmp_path, android)
+    phone.shoot(tmp_path)
+    phone.finish(lambda _: None)
+    assert len(android.files) == 2
+
+
+def test_broken_copy_is_noticed_at_once(tmp_path: Path) -> None:
+    android = Android()
+    android.broken = True
+    phone = session.Phone(plan(tmp_path).cameras[0], tmp_path, android)
+    with pytest.raises(session.Problem, match="not copied correctly"):
+        phone.shoot(tmp_path)
+    assert not list(tmp_path.glob("*.jpg"))
+    phone.finish(lambda _: None)
+    assert len(android.files) == 2
+
+
+def test_phone_waits_for_all_kinds_of_files(tmp_path: Path) -> None:
+    device = plan(tmp_path).cameras[0]
+    device.files = ["raw", "jpeg"]
+    files = session.Phone(device, tmp_path, Android(ends=("jpg", "dng"))).shoot(tmp_path)
+    assert {file.suffix for file in files} == {".jpg", ".dng"}
+
+
+def test_wrong_file_format_stops_the_plan_and_sets_the_photo_aside(tmp_path: Path, views: dict[int, Floats]) -> None:
+    test = plan(tmp_path)
+    test.cameras[0].files = ["heif", "raw"]
+    camera = Fake(views, lambda _, light: light)
+    with pytest.raises(session.Problem, match="no heif and no raw file"):
+        session.go(test, say=lambda _: None, connect=lambda *_: camera)
+    assert camera.count == 1
+    assert len(list((tmp_path / "test-not-used").rglob("*.jpg"))) == 1
+    assert not list((tmp_path / "test").rglob("*.jpg"))
 
 
 def test_sony_is_used_through_cdb_with_settings_for_this_photo_only(tmp_path: Path) -> None:
@@ -182,7 +264,10 @@ def test_sony_is_used_through_cdb_with_settings_for_this_photo_only(tmp_path: Pa
 
     device = session.Device("Sony", "sony", "sony", [], settings=["iso=640"])
     assert [file.name for file in session.Sony(device, cdb).shoot(tmp_path)] == ["1.ARW"]
-    assert asked == [("cdb", "shoot", str(tmp_path), "--count", "1", "--with", "iso=640")]
+    assert asked == [("cdb", "shoot", str(tmp_path), "--count", "1", "--only-computer", "--with", "iso=640")]
+    device.keep = True
+    session.Sony(device, cdb).shoot(tmp_path)
+    assert "--only-computer" not in asked[1]
 
 
 @pytest.mark.parametrize(
@@ -192,6 +277,7 @@ def test_sony_is_used_through_cdb_with_settings_for_this_photo_only(tmp_path: Pa
         ('app = "camera.app"', "", "must name the camera app"),
         ('folder = "made-up"', 'folder = "../elsewhere"', "plain names"),
         ("photos = 2", "photos = 0", "at least 1"),
+        ("shutter = [9, 9]", 'files = ["tiff"]', "`files` can hold"),
         ("rounds = 2", "roundz = 2", "not a complete plan"),
     ],
 )

@@ -48,6 +48,18 @@ def exif(path: Path) -> dict[int, object]:
     return tags
 
 
+def tags(path: Path) -> dict[int, object]:
+    """What any photo says about how it was taken, without decoding it."""
+    if path.suffix.lower() in {".dng", ".arw"}:
+        return exif(path)
+    from PIL import Image
+    from pillow_heif import register_heif_opener
+
+    register_heif_opener()
+    with Image.open(path) as image:
+        return dict(image.getexif().get_ifd(34665))
+
+
 def number(tag: object) -> float:
     """The value of a tag as a number, or 0 without one."""
     if not tag:

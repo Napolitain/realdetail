@@ -21,6 +21,10 @@ description: Runs lab-style camera tests from photos of a printed chart and buil
   first, and process them later.
 - Before each camera, take one photo and check it: chart found, sharp, straight, nobody in
   view. Without a test plan, then take five photos for each zoom step if there is time.
+- Before the first photo, set the best that the camera has: RAW and HEIF, 10 bits, HDR and
+  flash off, no filters. Write it in the plan as `files` and `bits`, so that it is checked.
+- `shoot` removes its own photos from a phone at the end, after checking the copies. Never
+  delete photos in another way, and do not edit `copied-from-phone.jsonl`.
 - Take RAW, which shows lens and sensor, and HEIF or JPEG, which shows everything the
   camera does. Say so if one is left out.
 - Keep distance and light equal. Repeat some steps of an earlier session: if they differ by
@@ -32,7 +36,7 @@ description: Runs lab-style camera tests from photos of a printed chart and buil
   as processing can jump from one step to the next.
 - A Sony camera is used through `/cdb`, and its safety rules apply.
 - On an Android phone, use `adb` only to operate the camera app, and to list and copy
-  photos. Take a screenshot before tapping. Delete nothing unless the person asks for it.
+  photos. Take a screenshot before tapping. Delete nothing else unless the person asks for it.
 
 ## Reading results
 
@@ -41,8 +45,8 @@ description: Runs lab-style camera tests from photos of a printed chart and buil
 - `+` is the most that the pixels can hold. `(?)` is uncertain.
 - Say which values are estimated or cropped. Differences of a few percent can be chance.
 - Ultra-wide photos on the A4 chart give only real detail, because the squares are small.
-- Lux is typed into `light.json`. Estimated from exposure, it is only right within a factor
-  of about two.
+- Lux is typed into `light.json`. Estimated from exposure it is only right
+  within a factor of about two.
 
 ## Publishing
 

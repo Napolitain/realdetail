@@ -76,6 +76,28 @@ Phones choose their own processing, so one photo proves little. A test plan, des
   highest real detail, and calls a step unstable if the rounds differ by over 5%.
 - A plan can be stopped at any time. Starting it again takes only what is missing.
 
+**Before: the best settings.** `files` and `bits` in the plan say what each photo must give. If a
+camera saves something else, uses its flash, or saves HDR photos, the plan stops at the first one.
+Use RAW and HEIF together if the camera can, with 10 bits if it has them, and:
+
+- Highest quality and lossless RAW. HLG and other HDR photos off: their contrast is not comparable.
+- Flash, timer, filters, beauty and watermarks off. Keep other processing as it comes, since the
+  finished photo is there to show it.
+
+**After: nothing left on the camera.** A Sony saves these photos only on the computer. From a
+phone, the photos of the test are removed once the whole plan is done. A photo goes only if all of
+this holds, and otherwise stays, with the reason:
+
+- It appeared after this program pressed the shutter, on the phone with this serial number, and
+  was written down at once with a shot number. The numbers have no gaps, and each shot has one
+  file of each kind.
+- Its time on the phone, and the time written in the photo with its time zone, are within that shot.
+- Its size and time have not changed since, and SHA-256 is the same on the phone and here, both
+  read again just before.
+- After each one, all other photos are still there. If not, everything stops.
+
+`keep = true` in the plan leaves the photos where they are.
+
 Keep the printed sheets, mark the place of the tripod, use the same lamps, and block
 daylight. Do not put a step right where a phone changes its processing, such as 1.5x on the
 Samsung S26 Ultra: test on both sides of it.
@@ -133,6 +155,8 @@ src/realdetail/quality.py    texture, real detail and noise
 src/realdetail/faults.py     bending, dark corners, colour fringes
 src/realdetail/photos.py     all values of one photo
 src/realdetail/session.py    test plans: taking and checking photos
+src/realdetail/settings.py   whether a camera saves what the plan asks for
+src/realdetail/teardown.py   removing safely copied photos from a phone
 src/realdetail/cameras.py    groups photos and writes the report
 src/realdetail/page.html     the page, one file without other libraries
 src/realdetail/site.py       the public website

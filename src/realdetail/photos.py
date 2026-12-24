@@ -7,14 +7,17 @@ import functools
 from pathlib import Path
 
 import numpy as np
+from numpy.typing import NDArray
 from scipy import ndimage
 
 from realdetail import chart, faults, page, quality, sharpness
-from realdetail.raw import Developed, colours_of, developed, green_of, load
+from realdetail.raw import Developed, Unreadable, colours_of, developed, green_of, load
 from realdetail.shapes import Edge, Floats, Found, Measured, Noise, Point, Unmeasured, Values
 
 RAW = {".dng", ".arw"}
-FINISHED = {".heic", ".heif", ".hif", ".jpg", ".jpeg"}
+HDR = {16, 18}  # contrast curves PQ and HLG, as HEIF files number them
+HEIF = {".heic", ".heif", ".hif"}
+FINISHED = HEIF | {".jpg", ".jpeg"}
 SMALL = 1.4  # pixels per mm of chart: below this, results are uncertain
 COLUMNS = {
     "centre": "MTF50 centre",
@@ -48,17 +51,37 @@ CURVES = {"edges": "Edges", "dots": "Texture", "truth": "Really printed"}
 VALUES = COLUMNS | REAL | {f"{name} {at}": f"{title} at {at} %" for name, title in CURVES.items() for at in LINES}
 
 
+def deep(path: Path) -> tuple[NDArray[np.integer], int] | None:
+    """The colours of a HEIF photo with more than 8 bits, and their highest value, or None for other photos."""
+    if path.suffix.lower() not in HEIF:
+        return None
+    import pillow_heif
+
+    image = pillow_heif.open_heif(path, convert_hdr_to_8bit=False)
+    bits = int(image.info.get("bit_depth") or 8)
+    if (image.info.get("nclx_profile") or {}).get("transfer_characteristics") in HDR:
+        raise Unreadable("this is an HDR photo (HLG or PQ), whose contrast cannot be compared: turn HDR photos off")
+    if bits <= 8 or image.mode != "RGB;16":
+        return None
+    # The bits are at the upper end of 16.
+    return np.asarray(image), (2**bits - 1) << (16 - bits)
+
+
 def finished(path: Path) -> Developed:
     """A finished photo as light, laid out like a sensor so that RAW and it are measured alike."""
     from PIL import Image, ImageOps
     from pillow_heif import register_heif_opener
 
-    register_heif_opener()
-    with Image.open(path) as image:
-        colours = np.asarray(ImageOps.exif_transpose(image).convert("RGB"))
+    fine = deep(path)
+    if fine is not None:
+        colours, highest = fine
+    else:
+        register_heif_opener()
+        with Image.open(path) as image:
+            colours, highest = np.asarray(ImageOps.exif_transpose(image).convert("RGB")), 255
     if colours.shape[0] > colours.shape[1]:
         colours = np.rot90(colours)
-    steps = np.arange(256) / 255
+    steps = np.arange(highest + 1) / highest
     light = np.where(steps <= 0.04045, steps / 12.92, ((steps + 0.055) / 1.055) ** 2.4).astype(np.float32)[colours]
     photo = developed(light, [0, 0, 0], 1.0, 0)
     photo.colours = light

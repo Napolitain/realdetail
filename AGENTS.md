@@ -13,8 +13,10 @@ These rules override every feature request in this repository:
   list of exceptions, and do not weaken its checks.
 - Tests use made-up photos only.
 - Reach a Sony camera only through `cdb`, whose Camera Safety Policy applies in full. On
-  phones, only operate the camera app and list or copy photos. Never delete photos there
-  unless the user asks for it.
+  phones, only operate the camera app and list or copy photos. The only photos that may be
+  deleted there are those that `realdetail shoot` took, by the checks of
+  `src/realdetail/teardown.py`. Do not weaken these checks, and with any doubt keep the photo.
+  Anything else is deleted only if the user asks for it.
 
 ## Working Policy
 

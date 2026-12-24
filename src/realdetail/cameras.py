@@ -28,7 +28,8 @@ import numpy as np
 
 from realdetail import chart, page, photos, sharpness
 from realdetail.photos import COLUMNS, CURVES, FINISHED, LINES, RAW, REAL, SMALL, VALUES
-from realdetail.raw import exif, number
+from realdetail.raw import number
+from realdetail.raw import tags as tags_of
 from realdetail.shapes import (
     Item,
     Known,
@@ -76,15 +77,7 @@ def series(path: Path, folder: Path) -> str:
 def lens(path: Path) -> tuple[float, str, list[float], Shot]:
     """What the file says: equivalent focal length or 0, name and zoom range of the lens, and the exposure."""
     try:
-        if path.suffix.lower() in RAW:
-            tags = exif(path)
-        else:
-            from PIL import Image
-            from pillow_heif import register_heif_opener
-
-            register_heif_opener()
-            with Image.open(path) as image:
-                tags = image.getexif().get_ifd(34665)
+        tags = tags_of(path)
         found = tags.get(41989)
         limits = tags.get(42034) or ()
         if not isinstance(limits, tuple):
@@ -140,7 +133,9 @@ NOT_MEASURING = (
     "cameras.py",
     "main.py",
     "session.py",
+    "settings.py",
     "site.py",
+    "teardown.py",
 )  # changes to these keep the remembered results
 
 
