@@ -20,7 +20,7 @@ description: Runs lab-style camera tests from photos of a printed chart and buil
 - One step per message, in short plain words. Do not make people wait: take the photos
   first, and process them later.
 - Before each camera, take one photo and check it: chart found, sharp, straight, nobody in
-  view. Then two or three photos for each zoom step.
+  view. Without a test plan, then take five photos for each zoom step if there is time.
 - Take RAW, which shows lens and sensor, and HEIF or JPEG, which shows everything the
   camera does. Say so if one is left out.
 - Keep distance and light equal. Repeat some steps of an earlier session: if they differ by
