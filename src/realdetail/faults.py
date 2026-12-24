@@ -4,22 +4,23 @@ import numpy as np
 from scipy import ndimage, optimize
 
 from realdetail.chart import DISC, NAMES, span
+from realdetail.shapes import Bend, Floats, Found, Point
 from realdetail.sharpness import centred, green_pixels, layout
 
 CORNERS = NAMES[:4]
 
 
-def planes(raw):
+def planes(raw: Floats) -> list[Floats]:
     """The four colour planes of a Bayer image."""
     height, width = raw.shape[0] // 2 * 2, raw.shape[1] // 2 * 2
     return [raw[y:height:2, x:width:2] for y in (0, 1) for x in (0, 1)]
 
 
-def band(image, fine, coarse):
+def band(image: Floats, fine: float, coarse: float) -> Floats:
     return ndimage.gaussian_filter(image, fine) - ndimage.gaussian_filter(image, coarse)
 
 
-def shift_between(first, second):
+def shift_between(first: Floats, second: Floats) -> Floats:
     """How far `second` is moved from `first`, in pixels (x, y), to a fraction of one."""
     a = band(first / float(first.mean()), 1.5, 6)
     b = band(second / float(second.mean()), 1.5, 6)
@@ -33,7 +34,7 @@ def shift_between(first, second):
     return moved
 
 
-def color_fringes(raw, windows):
+def color_fringes(raw: Floats, windows: dict[str, tuple[slice, slice]]) -> dict[str, float]:
     """Largest distance between the colours in each corner, in pixels of the photo."""
     red, green, _, blue = planes(raw)
     far = {}
@@ -46,12 +47,12 @@ def color_fringes(raw, windows):
     return far
 
 
-def level(sides):
+def level(sides: Point) -> float:
     """One sharpness from the sideways and the up and down one."""
     return float(np.sqrt(sides[0] * sides[1]))
 
 
-def distortion(raw, found):
+def distortion(raw: Floats, found: Found) -> Bend | None:
     """How much further in a corner of the photo lies than without bending, in %, and how
     sure that is. Negative: lines bend outwards (barrel).
 
@@ -77,7 +78,7 @@ def distortion(raw, found):
     hung = np.array([(-1, -1), (1, -1), (-1, 1), (1, 1), (0, 0)]) * np.array(span(found)) / 2
     far = (seen**2).sum(1)
 
-    def differences(values):
+    def differences(values: Floats) -> Floats:
         view, bend, moved, turned = values[:8], values[8], values[9:19].reshape(5, 2), values[19:]
         flat = seen * (1 + bend * far)[:, None]
         depth = 1 + (flat @ view[6:8])
@@ -97,14 +98,14 @@ def distortion(raw, found):
     return {"percent": 100 * (1 / (1 + bend * edge) - 1), "unsure": 100 * spread * edge}
 
 
-def paper(raw, place, scale):
+def paper(raw: Floats, place: Floats, scale: float) -> Floats:
     """The green pixels of the white ring around a disc."""
     values, columns, rows = green_pixels(raw, *place, 24 * scale)
     distance = np.hypot(columns - place[0], rows - place[1])
     return values[(distance > 18 * scale) & (distance < 23 * scale)]
 
 
-def dark_corners(raw, found):
+def dark_corners(raw: Floats, found: Found) -> float:
     """How much darker the paper is in the corner sheets than in the middle, in stops."""
     corner, scale, _ = layout(raw, found)
     light = {name: float(np.median(paper(raw, corner[name], scale))) for name in NAMES}

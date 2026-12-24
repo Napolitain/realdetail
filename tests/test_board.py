@@ -5,9 +5,9 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from realdetail import chart, faults, photos, quality, sharpness
+from realdetail import chart, faults, quality, sharpness
 from realdetail.photos import finished
-from tests.made_up import Camera, near
+from tests.made_up import Camera, measured, near, value
 
 
 def test_sheets_fit_on_the_board_without_overlap() -> None:
@@ -38,14 +38,14 @@ def test_layout_is_recognized(tmp_path: Path, board: bool) -> None:
     Image.fromarray(np.uint8(np.round(seen * 255))).convert("RGB").save(path)
     raw = finished(path)
     whole = chart.locate(faults.planes(raw)[1])
-    assert len(whole) == 5
+    assert len(whole.places) == 5
     assert chart.on_board(whole) is board
     true = 45 / 36 * light.shape[1] / 2210
     near("pixels per mm", sharpness.layout(raw, whole)[1], true, 0.02 * true)
     bent = faults.distortion(raw, whole)
     assert bent is not None
     near("barrel", bent["percent"], 100 * (1 / 1.03 - 1), 0.8)
-    found = photos.measure(path)
+    found = measured(path)
     assert found["hung"] == ("board" if board else "wall")
-    near("corners are as sharp as the centre", found["values"]["corners"] / found["values"]["centre"], 1, 0.1)
+    near("corners are as sharp as the centre", value(found, "corners") / value(found, "centre"), 1, 0.1)
     near("no dark corners", found["values"]["dark"], 0, 0.05)

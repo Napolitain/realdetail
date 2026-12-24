@@ -4,6 +4,7 @@ from PIL import Image
 
 from realdetail import chart, faults, main
 from realdetail.photos import finished
+from tests.made_up import middle_of
 
 
 def test_every_chart_is_written(tmp_path: Path) -> None:
@@ -28,5 +29,5 @@ def test_sheet_can_be_found(tmp_path: Path) -> None:
     wall = Image.new("L", (2400, 1800), 230)
     wall.paste(page, ((2400 - page.width) // 2, (1800 - page.height) // 2))
     wall.convert("RGB").save(tmp_path / "wall.png")
-    found = chart.locate_middle(faults.planes(finished(tmp_path / "wall.png"))[1])
-    assert abs(found["scale"] - 2) < 0.2
+    _, scale = middle_of(faults.planes(finished(tmp_path / "wall.png"))[1])
+    assert abs(scale - 2) < 0.2

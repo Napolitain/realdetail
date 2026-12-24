@@ -141,7 +141,8 @@ Use `uv run --frozen pytest` for focused tests. Hooks run Ruff formatting/lintin
 ty and pytest with branch coverage and an 80% coverage gate. Review unsafe Ruff
 fixes and ty autofixes for behavior changes. Keep implementation in `src/realdetail/`
 and tests in `tests/`; Hypothesis properties run with pytest. Preserve Ruff's
-cyclomatic complexity limit of 10 and strict typing. Target Python 3.15 consistently
+cyclomatic complexity limit of 10 and strict typing: every parameter and return value
+is annotated without `Any` (Ruff `ANN`), and every ty rule is an error. Target Python 3.15 consistently
 in `.python-version`, `requires-python`, Ruff and the optional Nix shell. Retain the
 `PTH`, `C4` and stable `FURB` lint families for pathlib, comprehension and idiomatic
 standard-library suggestions; preview rules are not enabled.

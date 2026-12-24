@@ -10,11 +10,14 @@ import io
 import json
 import re
 import shutil
+from collections.abc import Sequence
 from pathlib import Path
+from typing import cast
 
 from PIL import Image
 
 from realdetail import chart
+from realdetail.shapes import Point, Report, Row
 
 ROW = (
     *("cam", "camera", "lens", "reach", "series", "kind", "megapixels", "focal", "photos", "spread"),
@@ -33,13 +36,13 @@ class Unsafe(Exception):
     """Something that must not be published."""
 
 
-def picture(data):
+def picture(data: str) -> Image.Image:
     """The picture in a data address, without anything but its pixels."""
     with Image.open(io.BytesIO(base64.b64decode(data.split(",", 1)[1]))) as image:
         return image.convert("RGB").copy()
 
 
-def save(image, folder):
+def save(image: Image.Image, folder: Path) -> str:
     """Writes a picture under a name that says nothing, and returns its address on the site."""
     file = io.BytesIO()
     image.save(file, "WEBP", quality=82, method=4)
@@ -48,7 +51,7 @@ def save(image, folder):
     return f"{folder.name}/{name}"
 
 
-def cut(image, place, seen):
+def cut(image: Image.Image, place: Sequence[float], seen: Point) -> tuple[Image.Image, list[float]]:
     """The part of a picture within `seen` mm of the middle, and its place on the wall in mm."""
     left, top, width, height = place
     dots = image.width / width
@@ -58,16 +61,17 @@ def cut(image, place, seen):
     return image.crop((box[0], box[1], box[2], box[3])), [x0, y0, x1 - x0, y1 - y0]
 
 
-def public(row, folder):
+def public(row: Row, folder: Path) -> dict[str, object]:
     """One row of the page with only what may be public."""
     # Behind the outdoor board may be people or a house: cut to it unless the wall chart was recognized.
     seen = SEEN if row.get("hung") == "wall" else SEEN_BOARD
     whole, whole_at = cut(picture(row["view"]["whole"]), row["view"]["wholeAt"], seen)
     sheet, sheet_at = cut(picture(row["view"]["sheet"]), row["view"]["sheetAt"], seen)
     corners = row.get("corners")
-    return {name: row[name] for name in ROW} | {
+    named: dict[str, object] = dict(row)
+    return {name: named[name] for name in ROW} | {
         "crop": save(picture(row["crop"]), folder),
-        "corners": [save(picture(one), folder) for one in corners] if corners else None,
+        "corners": [save(picture(one), folder) for one in corners] if corners is not None else None,
         "view": {
             "whole": save(whole, folder),
             "sheet": save(sheet, folder),
@@ -78,13 +82,13 @@ def public(row, folder):
     }
 
 
-def build(folder, out):
+def build(folder: Path, out: Path) -> dict[str, int]:
     """Writes the website of a measured `folder` to `out`, and returns the size of each file."""
     template = Path(__file__).with_name("page.html").read_text()
     found = DATA.search((folder / "report.html").read_text())
     if not found:
         raise Unsafe("report.html has no data: run `realdetail measure` first")
-    data = json.loads(found[1])
+    data = cast("Report", json.loads(found[1]))
     if out.exists():
         # Only ever clear a folder that this function made.
         if any(out.iterdir()) and not (out / ".realdetail-site").exists():
@@ -92,7 +96,7 @@ def build(folder, out):
         shutil.rmtree(out)
     (out / "pictures").mkdir(parents=True)
     (out / ".realdetail-site").touch()
-    page = {name: data[name] for name in ("cameras", "grid", "notes", "titles")}
+    page: dict[str, object] = {name: data[name] for name in ("cameras", "grid", "notes", "titles")}
     page["problems"] = [f"{len(data['problems'])} photos"] if data["problems"] else []
     page["rows"] = [public(row, out / "pictures") for row in data["rows"]]
     page["printed"] = save(picture(data["printed"]), out / "pictures")
@@ -111,7 +115,7 @@ PRIVATE = {
 }
 
 
-def check(out):
+def check(out: Path) -> None:
     """Stops if something private or too large is on the site."""
     text = (out / "index.html").read_text()
     for what, pattern in PRIVATE.items():

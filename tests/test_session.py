@@ -1,12 +1,13 @@
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import TypedDict
 
 import numpy as np
 import pytest
 from PIL import Image
 
 from realdetail import cameras, main, session
+from realdetail.shapes import Floats, Look, Taken
 from tests.made_up import Camera
 
 PLAN = """
@@ -25,18 +26,27 @@ steps = [{{ zoom = 35, taps = [[1, 2]] }}, {{ zoom = 50 }}]
 """
 
 
+class Change(TypedDict, total=False):
+    """What differs from a good photo."""
+
+    seen: float
+    sharp: float
+    light: float
+    tiny: Floats
+
+
 @pytest.fixture(autouse=True)
 def quick(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(session.time, "sleep", lambda _: None)
 
 
 @pytest.fixture(scope="module")
-def views() -> dict[int, np.ndarray]:
+def views() -> dict[int, Floats]:
     camera = Camera((1200, 1600))
     return {zoom: 0.45 * camera.photo((0.0, 0.0, 2210.0), zoom, 0.6) for zoom in (35, 50)}
 
 
-def save(path: Path, light: np.ndarray) -> Path:
+def save(path: Path, light: Floats) -> Path:
     Image.fromarray(np.uint8(np.clip(light, 0, 1) ** (1 / 2.2) * 255)).convert("RGB").save(path, quality=95)
     return path
 
@@ -50,7 +60,7 @@ def plan(tmp_path: Path) -> session.Plan:
 class Fake:
     """A camera that takes the photos it is told to."""
 
-    def __init__(self, views: dict[int, np.ndarray], spoil: Callable[[int, np.ndarray], np.ndarray]) -> None:
+    def __init__(self, views: dict[int, Floats], spoil: Callable[[int, Floats], Floats]) -> None:
         self.views, self.spoil, self.zoom, self.count = views, spoil, 0.0, 0
 
     def prepare(self, step: session.Step) -> None:
@@ -61,8 +71,8 @@ class Fake:
         return [save(folder / f"{self.count:04}.jpg", self.spoil(self.count, self.views[int(self.zoom)]))]
 
 
-def test_bad_photos_are_taken_again_and_kept_aside(tmp_path: Path, views: dict[int, np.ndarray]) -> None:
-    def spoil(number: int, light: np.ndarray) -> np.ndarray:
+def test_bad_photos_are_taken_again_and_kept_aside(tmp_path: Path, views: dict[int, Floats]) -> None:
+    def spoil(number: int, light: Floats) -> Floats:
         if number == 2:
             light = light.copy()
             light[-400:, -400:] = 0.01  # Somebody walks in.
@@ -83,7 +93,7 @@ def test_bad_photos_are_taken_again_and_kept_aside(tmp_path: Path, views: dict[i
     assert names == {"jpeg"}
 
 
-def test_wrong_zoom_stops_after_three_tries(tmp_path: Path, views: dict[int, np.ndarray]) -> None:
+def test_wrong_zoom_stops_after_three_tries(tmp_path: Path, views: dict[int, Floats]) -> None:
     camera = Fake({35: views[50], 50: views[50]}, lambda _, light: light)
     with pytest.raises(session.Problem, match="taken at 50 mm instead of 35 mm"):
         session.go(plan(tmp_path), say=lambda _: None, connect=lambda _: camera)
@@ -100,14 +110,15 @@ def test_wrong_zoom_stops_after_three_tries(tmp_path: Path, views: dict[int, np.
         ({"tiny": np.ones((40, 40)) * 1.5}, "moved"),
     ],
 )
-def test_reasons_to_repeat(change: dict[str, Any], why: str) -> None:
-    good = {"seen": 43.27 * 2210 / 35, "sharp": 0.3, "light": 0.5, "tiny": np.ones((40, 40)), "tilt": 0.0}
-    found = session.wrong(good | change, [good], 35, 2210)
+def test_reasons_to_repeat(change: Change, why: str) -> None:
+    good: Look = {"seen": 43.27 * 2210 / 35, "sharp": 0.3, "light": 0.5, "tiny": np.ones((40, 40)), "tilt": 0.0}
+    changed: Look = {**good, **change}
+    found = session.wrong(changed, [good], 35, 2210)
     assert why in found
     assert bool(why) == bool(found)
 
 
-def test_reference_notices_a_different_setup(tmp_path: Path, views: dict[int, np.ndarray]) -> None:
+def test_reference_notices_a_different_setup(tmp_path: Path, views: dict[int, Floats]) -> None:
     test = plan(tmp_path)
     device = test.cameras[0]
     step = device.steps[0]
@@ -145,7 +156,8 @@ class Android:
             case ("adb", "pull", "-a", _, target):
                 Path(target).write_text("photo")
                 return ""
-        raise AssertionError(f"not allowed: {words}")
+            case _:
+                raise AssertionError(f"not allowed: {words}")
 
 
 def test_phone_is_tapped_only_in_the_camera_app(tmp_path: Path) -> None:
@@ -200,7 +212,7 @@ def test_example_plan_is_valid_and_problems_are_shown(tmp_path: Path, capsys: py
 
 
 def test_rounds_that_differ_are_unstable() -> None:
-    def item(number: int, real: float) -> dict[str, Any]:
+    def item(number: int, real: float) -> Taken:
         return {"path": Path(f"/a/round-{number}/35/x.jpg"), "values": {"real": real}}
 
     assert not cameras.unstable([item(1, 1000), item(1, 1200), item(2, 1100)], "real")

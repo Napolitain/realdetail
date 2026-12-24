@@ -1,8 +1,22 @@
+from typing import TypedDict
+
 import numpy as np
 from scipy import ndimage
 
 from realdetail import chart, faults, photos, quality, raw, sharpness
-from tests.made_up import Camera, near
+from realdetail.shapes import Edge, Floats, Noise
+from tests.made_up import Camera, middle_of, near
+
+
+class Look(TypedDict):
+    """What the measurements say about one photo."""
+
+    kept: float
+    real: float
+    dots: float
+    halo: float
+    direction: float
+    curve: Floats
 
 
 def test_real_and_invented_detail() -> None:
@@ -10,14 +24,16 @@ def test_real_and_invented_detail() -> None:
 
     camera = Camera()
     clean = 0.45 * camera.photo((0.0, 0.0, 2210.0), 50, 0.8)
-    middle = chart.locate_middle(faults.planes(clean)[1])
+    middle, _ = middle_of(faults.planes(clean)[1])
     random = camera.random
 
-    def look(image):
+    def look(image: Floats) -> Look:
         frame = raw.with_green(image, image)
-        edges = []
+        edges: list[Edge] = []
         sides = sharpness.measure(frame, middle, 1, edges)["centre"]
-        dots, truth = photos.texture(frame, middle)
+        seen = photos.texture(frame, middle)
+        assert seen is not None
+        dots, truth = seen
         curve = np.median([edge["curve"] for edge in edges], axis=0)
         return {
             "kept": quality.kept(curve, dots),
@@ -55,13 +71,15 @@ def test_real_and_invented_detail() -> None:
     near("equal in both directions", round(plain["direction"], 1), 0, 4)
     near("sideways shake is noticed", int(shaken["direction"] < -15), 1, 0)
 
-    def pair(size):
-        made = []
+    def pair(size: float) -> Noise:
+        made: list[Floats] = []
         for _ in range(2):
             grain = random.normal(0, 1, clean.shape)
             grain = ndimage.gaussian_filter(grain, size) if size else grain
             made.append(clean + 0.004 * grain / grain.std())
-        return quality.noise(*made, middle)
+        found = quality.noise(*made, middle)
+        assert found is not None
+        return found
 
     fine, spots = pair(0), pair(2.5)
     level = float(np.median(clean))
@@ -70,12 +88,14 @@ def test_real_and_invented_detail() -> None:
     near("fine grain has no blotches", round(fine["blotches"], 2), 1, 0.12)
     near("blotches are noticed", int(spots["blotches"] > 1.8 and spots["smoothed"]), 1, 0)
     colours = np.repeat(clean[..., None], 3, axis=2).astype(np.float32)
-    found = []
+    found: list[float] = []
     for amount in (0, 1):
-        photo = raw.mosaic(colours, None, [0, 0, 0], 1.0, 0)
+        photo = raw.developed(colours, [0, 0, 0], 1.0, 0)
         # Red moved by a pixel, as bad colour processing does.
         photo.colours = colours if not amount else np.dstack([np.roll(clean, 1, 1), clean, clean])
-        found.append(quality.false_colours(photo, middle))
+        false = quality.false_colours(photo, middle)
+        assert false is not None
+        found.append(false)
     near("no false colours in grey", round(found[0], 2), 0, 0.1)
     near("false colours are noticed", int(found[1] > 3), 1, 0)
     even = dict.fromkeys(chart.NAMES, (0.2, 0.2))

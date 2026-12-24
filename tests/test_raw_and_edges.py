@@ -5,20 +5,24 @@ import numpy as np
 import pytest
 from hypothesis import given
 from hypothesis import strategies as st
+from numpy.typing import NDArray
 from scipy import ndimage
 from scipy.special import erf
 
 from realdetail import chart, faults, sharpness
 from realdetail.raw import load
+from realdetail.shapes import Edge, Floats
+
+type Entry = tuple[int, int, int, bytes]  # tag, kind of value, number of values, and the values
 
 
-def write_dng(path, image, orientation, equivalent=35, stops=0):
+def write_dng(path: Path, image: NDArray[np.number], orientation: int, equivalent: int = 35, stops: int = 0) -> None:
     """A small RAW file whose colours start with green, red, as some phones write them.
 
     An image with three colours is written as already developed, `stops` too dark.
     """
 
-    def table(entries, start):
+    def table(entries: list[Entry], start: int) -> bytes:
         """One TIFF directory at `start`; long values follow it."""
         room, body, extra = start + 2 + 12 * len(entries) + 4, b"", b""
         for tag, kind, count, data in sorted(entries):
@@ -30,13 +34,13 @@ def write_dng(path, image, orientation, equivalent=35, stops=0):
             body += struct.pack("<HHI", tag, kind, count) + place
         return struct.pack("<H", len(entries)) + body + b"\0" * 4 + extra
 
-    def short(tag, *values):
+    def short(tag: int, *values: int) -> Entry:
         return tag, 3, len(values), struct.pack(f"<{len(values)}H", *values)
 
-    def long(tag, value):
+    def long(tag: int, value: int) -> Entry:
         return tag, 4, 1, struct.pack("<I", value)
 
-    def ratio(tag, above, below):
+    def ratio(tag: int, above: int, below: int) -> Entry:
         return tag, 5, 1, struct.pack("<II", above, below)
 
     height, width, *colours = image.shape
@@ -89,11 +93,11 @@ def test_sharpness_of_a_known_blur(blur: float) -> None:
     right = (columns - 200.3) * np.cos(angle) + (rows - 199.6) * np.sin(angle)
     down = (rows - 199.6) * np.cos(angle) - (columns - 200.3) * np.sin(angle)
 
-    def side(distance: np.ndarray) -> np.ndarray:
+    def side(distance: Floats) -> Floats:
         return (erf((distance + half) / blur / 2**0.5) - erf((distance - half) / blur / 2**0.5)) / 2
 
     image = 0.45 - 0.42 * side(right) * side(down) + random.normal(0, 0.005, rows.shape)
-    edges: list = []
+    edges: list[Edge] = []
     sides = sharpness.square(image, 204, 197, 6.0, edges)
     true = np.sqrt(np.log(2) / 2) / np.pi / blur
     assert len(sides[0]) == len(sides[1]) == 2

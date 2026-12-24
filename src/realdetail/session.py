@@ -8,16 +8,17 @@ import json
 import subprocess
 import time
 import tomllib
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Protocol, cast
 
 import numpy as np
 
 from realdetail import chart, faults, photos, sharpness
 from realdetail.cameras import DIAGONAL
 from realdetail.raw import load
+from realdetail.shapes import Look, Unmeasured
 
 TRIES = 3  # for one photo, before asking the person
 ZOOM = 0.05  # how far the zoom of a photo may be from the plan
@@ -100,6 +101,14 @@ def run(*words: str, seconds: float = 120) -> str:
     return done.stdout
 
 
+class Shooter(Protocol):
+    """Anything that takes photos: it gets ready for a step, and puts the files of one photo in a folder."""
+
+    def prepare(self, step: Step) -> None: ...
+
+    def shoot(self, folder: Path) -> list[Path]: ...
+
+
 class Phone:
     """An Android phone. Only its camera app is tapped, and photos are only listed and copied."""
 
@@ -174,15 +183,16 @@ class Hand:
         raise Problem(f"take the photos with {self.device.name} and copy them to {folder}")
 
 
-def reach(device: Device) -> Phone | Sony | Hand:
-    return {"phone": Phone, "sony": Sony, "hand": Hand}[device.how](device)
+def reach(device: Device) -> Shooter:
+    makers: dict[str, Callable[[Device], Shooter]] = {"phone": Phone, "sony": Sony, "hand": Hand}
+    return makers[device.how](device)
 
 
-def look(path: Path) -> dict[str, Any]:
+def look(path: Path) -> Look:
     """A quick check of one photo: where the chart is, how sharp and light it is, and a tiny copy."""
     frame = load(path) if path.suffix.lower() in photos.RAW else photos.finished(path)
     middle = chart.locate_middle(faults.planes(frame)[1])
-    if not middle:
+    if middle is None:
         raise Problem("the middle sheet was not found")
     corner, scale, along = sharpness.layout(frame, middle)
     sides = sharpness.measure(frame, middle, 1).get("centre")
@@ -191,21 +201,21 @@ def look(path: Path) -> dict[str, Any]:
     return {
         "seen": float(np.hypot(*frame.shape)) / scale,
         "tilt": float(np.degrees(np.arctan2(along[1], along[0]))),
-        "sharp": faults.level(sides) if sides else None,
+        "sharp": faults.level(sides) if sides is not None else None,
         "light": float(np.median(faults.paper(frame, corner["centre"], scale))),
         "tiny": tiny / np.median(tiny),
     }
 
 
-def wrong(one: dict[str, Any], others: list[dict[str, Any]], zoom: float, distance: float) -> str:
+def wrong(one: Look, others: Sequence[Look], zoom: float, distance: float) -> str:
     """Why a photo should be taken again, or nothing."""
     taken = DIAGONAL * distance / one["seen"]
     if abs(taken / zoom - 1) > ZOOM:
         return f"it was taken at {taken:.0f} mm instead of {zoom:g} mm"
     if one["light"] > 0.95:
         return "the paper is too bright"
-    best = max((other["sharp"] for other in others if other["sharp"]), default=0)
-    if one["sharp"] and one["sharp"] < SOFTER * best:
+    best = max((other["sharp"] or 0.0 for other in others), default=0.0)
+    if 0 < (one["sharp"] or 0.0) < SOFTER * best:
         return "it is blurred"
     if others and float(np.abs(one["tiny"] - others[0]["tiny"]).max()) > MOVED:
         return "something moved into the view, or the camera moved"
@@ -224,10 +234,10 @@ def taken(folder: Path) -> list[Path]:
     for file in sorted(folder.iterdir()):
         if file.is_file():
             by.setdefault(file.stem, []).append(file)
-    return [file for files in by.values() if (file := checked(files))]
+    return [file for files in by.values() if (file := checked(files)) is not None]
 
 
-def kept(file: Path) -> dict[str, Any]:
+def kept(file: Path) -> Look:
     """The quick check of a photo from an earlier run."""
     try:
         return look(file)
@@ -235,7 +245,20 @@ def kept(file: Path) -> dict[str, Any]:
         raise Problem(f"{file}: {problem}. Move it away and start again") from None
 
 
-def photograph(plan: Plan, device: Device, step: Step, folder: Path, camera: Any, say: Callable[[str], None]) -> None:
+def judged(file: Path | None, good: Sequence[Look], zoom: float, distance: float) -> tuple[Look | None, str]:
+    """The quick check of a new photo, and why it should be taken again, or nothing."""
+    if file is None:
+        return None, "no photo was saved"
+    try:
+        one = look(file)
+    except Problem as problem:
+        return None, str(problem)
+    return one, wrong(one, good, zoom, distance)
+
+
+def photograph(
+    plan: Plan, device: Device, step: Step, folder: Path, camera: Shooter, say: Callable[[str], None]
+) -> None:
     """Takes the photos of one step that are still missing. Bad ones are set aside, not deleted."""
     folder.mkdir(parents=True, exist_ok=True)
     distance = plan.distance / chart.PAPERS[plan.paper].size
@@ -247,12 +270,8 @@ def photograph(plan: Plan, device: Device, step: Step, folder: Path, camera: Any
     while len(good) < plan.photos:
         files = camera.shoot(folder)
         file = checked(files)
-        try:
-            one = look(file) if file else {}
-            why = wrong(one, good, step.zoom, distance) if file else "no photo was saved"
-        except Problem as problem:
-            one, why = {}, str(problem)
-        if not why:
+        one, why = judged(file, good, step.zoom, distance)
+        if one is not None and not why:
             good.append(one)
             failed = 0
             say(f"{device.name} {step.zoom:g} mm: photo {len(good)} of {plan.photos}")
@@ -267,22 +286,25 @@ def photograph(plan: Plan, device: Device, step: Step, folder: Path, camera: Any
             raise Problem(f"{device.name} at {step.zoom:g} mm failed {TRIES} times: {why}")
 
 
-def reference(plan: Plan, device: Device, camera: Any, name: str) -> list[str]:
+def reference(plan: Plan, device: Device, camera: Shooter, name: str) -> list[str]:
     """Compares one photo of the reference camera with the first session. Returns what is different."""
     folder = plan.folder.with_name(plan.folder.name + "-reference") / name
     folder.mkdir(parents=True, exist_ok=True)
     file = checked(taken(folder) or camera.shoot(folder))
-    if not file:
+    if file is None:
         raise Problem("the reference camera saved no photo")
     seen, whole = look(file), photos.measure(file)
-    if not whole.get("values", {}).get("real"):
+    if isinstance(whole, Unmeasured):
+        raise Problem(f"the reference photo cannot be measured: {whole.problem}")
+    real = whole["values"].get("real") or 0.0
+    if not real:
         raise Problem(f"the reference photo cannot be measured: {whole.get('problem', 'the dots are not clear')}")
-    now = {"light": seen["light"], "distance": 1 / seen["seen"], "tilt": seen["tilt"], "real": whole["values"]["real"]}
+    now = {"light": seen["light"], "distance": 1 / seen["seen"], "tilt": seen["tilt"], "real": real}
     kept = folder.parent / "reference.json"
     if not kept.exists():
         kept.write_text(json.dumps(now, indent=4) + "\n")
         return []
-    return differences(now, json.loads(kept.read_text()))
+    return differences(now, cast("dict[str, float]", json.loads(kept.read_text())))
 
 
 def differences(now: dict[str, float], first: dict[str, float]) -> list[str]:
@@ -298,7 +320,7 @@ def differences(now: dict[str, float], first: dict[str, float]) -> list[str]:
 
 
 def go(
-    plan: Plan, only: str = "", say: Callable[[str], None] = print, connect: Callable[[Device], Any] = reach
+    plan: Plan, only: str = "", say: Callable[[str], None] = print, connect: Callable[[Device], Shooter] = reach
 ) -> None:
     """Takes everything that is missing, for all cameras or `only` one. Rounds come one after the other."""
     chosen = [device for device in plan.cameras if only in ("", device.folder)]

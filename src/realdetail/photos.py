@@ -10,7 +10,8 @@ import numpy as np
 from scipy import ndimage
 
 from realdetail import chart, faults, page, quality, sharpness
-from realdetail.raw import load, mosaic
+from realdetail.raw import Developed, colours_of, developed, green_of, load
+from realdetail.shapes import Edge, Floats, Found, Measured, Noise, Point, Unmeasured, Values
 
 RAW = {".dng", ".arw"}
 FINISHED = {".heic", ".heif", ".hif", ".jpg", ".jpeg"}
@@ -46,7 +47,7 @@ CURVES = {"edges": "Edges", "dots": "Texture", "truth": "Really printed"}
 VALUES = COLUMNS | REAL | {f"{name} {at}": f"{title} at {at} %" for name, title in CURVES.items() for at in LINES}
 
 
-def finished(path):
+def finished(path: Path) -> Developed:
     """A finished photo as light, laid out like a sensor so that RAW and it are measured alike."""
     from PIL import Image, ImageOps
     from pillow_heif import register_heif_opener
@@ -58,13 +59,13 @@ def finished(path):
         colours = np.rot90(colours)
     steps = np.arange(256) / 255
     light = np.where(steps <= 0.04045, steps / 12.92, ((steps + 0.055) / 1.055) ** 2.4).astype(np.float32)[colours]
-    photo = mosaic(light, None, [0, 0, 0], 1.0, 0)
+    photo = developed(light, [0, 0, 0], 1.0, 0)
     photo.colours = light
     return photo
 
 
 @functools.lru_cache(maxsize=1)
-def drawing():
+def drawing() -> Floats:
     """The printed sheet, 6 dots per mm."""
     page = chart.sheet() / 255
     size = (chart.SHEET[0] * 6, chart.SHEET[1] * 6)
@@ -74,7 +75,7 @@ def drawing():
     return np.asarray(small, np.float32) / 255
 
 
-def texture(raw, found):
+def texture(raw: Floats, found: Found) -> tuple[Floats, Floats] | None:
     """Contrast of random texture, and the share that was really printed, as curves, or None.
 
     Compares the photo of the middle sheet with what was printed, so noise and invented
@@ -85,7 +86,7 @@ def texture(raw, found):
     reach = round(170 * scale)
     top, left = max(round(y) - reach, 0) // 2 * 2, max(round(x) - reach, 0) // 2 * 2
     part = (slice(top, round(y) + reach), slice(left, round(x) + reach))
-    whole = getattr(raw, "green", None)
+    whole = green_of(raw)
     green = filled_green(raw[part]) if whole is None else np.asarray(whole[part])
     x, y = x - left, y - top
     block = 64 if scale < 2.5 else 128
@@ -119,7 +120,7 @@ def texture(raw, found):
     return None if blocks < 6 else quality.texture_curves(cross, plain, own, whole is None)
 
 
-def matched(part, printed, across, below, along, scale):
+def matched(part: Floats, printed: Floats, across: Floats, below: Floats, along: Floats, scale: float) -> Floats | None:
     """The drawing as it lies under one piece of the photo, or None if it does not fit."""
     place = np.stack(
         [
@@ -128,11 +129,11 @@ def matched(part, printed, across, below, along, scale):
         ]
     )
 
-    def moved(step):
+    def moved(step: Floats | tuple[int, int]) -> Floats:
         change = np.array([step[1] * along[0] - step[0] * along[1], step[0] * along[0] + step[1] * along[1]])
         return place + change[:, None, None] * 6 / scale
 
-    def drawn():
+    def drawn() -> Floats:
         return ndimage.map_coordinates(printed, place, order=1, mode="nearest")
 
     # First to a whole pixel, then to a fraction of one.
@@ -142,7 +143,7 @@ def matched(part, printed, across, below, along, scale):
     fit = np.fft.ifft2(np.conj(one) * two).real
     row, column = np.unravel_index(fit.argmax(), fit.shape)
     half = len(part) // 2
-    place = moved(((column + half) % len(part) - half, (row + half) % len(part) - half))
+    place = moved((int((column + half) % len(part) - half), int((row + half) % len(part) - half)))
     try:
         for _ in range(4):
             truth = drawn()
@@ -157,7 +158,7 @@ def matched(part, printed, across, below, along, scale):
     return truth if alike > 0.8 else None
 
 
-def filled_green(raw):
+def filled_green(raw: Floats) -> Floats:
     """Green for every pixel: the missing half is the average of its four neighbours."""
     rows, columns = np.indices(raw.shape)
     known = (rows + columns) % 2 == 1
@@ -166,27 +167,30 @@ def filled_green(raw):
 
 
 @functools.lru_cache(maxsize=4)
-def smooth_drawing(size):
+def smooth_drawing(size: float) -> Floats:
     return ndimage.uniform_filter(drawing(), max(round(size), 1))
 
 
-def from_far(raw, middle):
+def from_far(raw: Floats, middle: Found) -> tuple[float, Floats] | None:
     """Real detail in LW/PH and its curve, from a photo where the sheets are small, or None.
 
     The dots are enlarged to compare them with the drawing. This adds no detail. Edges and
     texture need more pixels, and would come out too high.
     """
+    colours = colours_of(raw)
+    if colours is None or middle.scale is None:
+        return None
     # `middle` counts pixels of one colour, which are two photo pixels apart.
-    x, y = (2 * at for at in middle["centre"])
-    reach = 200 * 2 * middle["scale"]
+    x, y = (2 * at for at in middle.places["centre"])
+    reach = 200 * 2 * middle.scale
     top, left = max(round(y - reach), 0), max(round(x - reach), 0)
-    part = raw.colours[top : round(y + reach), left : round(x + reach)]
+    part = colours[top : round(y + reach), left : round(x + reach)]
     larger = ndimage.zoom(part, (ENLARGE, ENLARGE, 1), order=3, mode="nearest", grid_mode=True).clip(0, 1)
     larger = larger[: len(larger) // 2 * 2, : larger.shape[1] // 2 * 2]
-    photo = mosaic(larger, None, [0, 0, 0], 1.0, 0)
+    photo = developed(larger, [0, 0, 0], 1.0, 0)
     photo.colours = larger
-    place = tuple(((at - start + 0.5) * ENLARGE - 0.5) / 2 for at, start in ((x, left), (y, top)))
-    dots = texture(photo, {"centre": place, "scale": middle["scale"] * ENLARGE})
+    across, down = (((at - start + 0.5) * ENLARGE - 0.5) / 2 for at, start in ((x, left), (y, top)))
+    dots = texture(photo, Found({"centre": (across, down)}, middle.scale * ENLARGE))
     if not dots:
         return None
     # Back to the pixels of the photo itself.
@@ -194,24 +198,23 @@ def from_far(raw, middle):
     return min(quality.falls_below(dots[1]) * ENLARGE, 0.5) * 2 * len(raw), curve
 
 
-def measure(path):
+def measure(path: Path) -> Measured | Unmeasured:
     """All metrics of one photo that need only that photo."""
-    path = Path(path)
     kind = "RAW" if path.suffix.lower() in RAW else "finished"
     try:
         raw = load(path) if kind == "RAW" else finished(path)
     except Exception as problem:
-        return {"path": path, "problem": str(problem)}
+        return Unmeasured(path, str(problem))
     green = faults.planes(raw)[1]
     middle = chart.locate_middle(green)
     if not middle:
-        return {"path": path, "problem": "the middle sheet was not found"}
+        return Unmeasured(path, "the middle sheet was not found")
     height, width = raw.shape
     lines = 2 * height
     corner, scale, _ = sharpness.layout(raw, middle)
-    edges = []
+    edges: list[Edge] = []
     centre = sharpness.measure(raw, middle, 1, edges).get("centre")
-    known_view = {
+    known_view: Measured = {
         "path": path,
         "kind": kind,
         "megapixels": height * width / 1e6,
@@ -225,40 +228,45 @@ def measure(path):
     if not centre:
         far = from_far(raw, middle) if kind == "finished" else None
         if far:
-            return known_view | {"values": {"real": far[0]}, "curves": {"truth": far[1]}}
-        return known_view | {"problem": "the squares on the middle sheet are not clear enough"}
+            known_view["values"] = {"real": far[0]}
+            known_view["curves"] = {"truth": far[1]}
+        else:
+            known_view["problem"] = "the squares on the middle sheet are not clear enough"
+        return known_view
     dots = texture(raw, middle)
-    curves = {"edges": np.median([edge["curve"] for edge in edges], axis=0)}
+    curves: dict[str, Floats] = {"edges": np.median([edge["curve"] for edge in edges], axis=0)}
     if dots:
         curves |= {"dots": dots[0], "truth": dots[1]}
     values = in_centre(raw, middle, centre, edges, curves)
     whole = chart.locate(green)
-    if len(whole) == 5 and chart.share(whole, green) > 0.45 and complete(raw, whole):
+    if len(whole.places) == 5 and chart.share(whole, green) > 0.45 and complete(raw, whole):
         corner_places, sheet_scale, _ = sharpness.layout(raw, whole)
         known_view["corners"] = [page.piece(raw, corner_places[n], sheet_scale) for n in faults.CORNERS]
         known_view["hung"] = "board" if chart.on_board(whole) else "wall"
         values |= in_corners(raw, whole, green.shape)
-    return known_view | {"values": values, "curves": curves}
+    known_view["values"], known_view["curves"] = values, curves
+    return known_view
 
 
-def in_centre(raw, middle, centre, edges, curves):
+def in_centre(raw: Floats, middle: Found, centre: Point, edges: list[Edge], curves: dict[str, Floats]) -> Values:
     """All values of the middle sheet."""
     height, width = raw.shape
     lines = 2 * height
-    edge, dots, truth = (curves.get(name) for name in CURVES)
-    fine = [one["fine"] for one in edges if one["fine"]]
-    values = {
+    dots, truth = curves.get("dots"), curves.get("truth")
+    fine = [one["fine"] for one in edges if one["fine"] is not None]
+    overshoot = 100 * float(np.median([one["overshoot"] for one in edges]))
+    values: Values = {
         "centre": min(faults.level(centre) / width, 0.5) * lines,
         "peaked": min(float(np.median([one["peaked"] for one in edges])), 0.5) * lines,
         "finest": min(float(np.median(fine)), 0.5) * lines if fine else 0.5 * lines,
         "texture": None if dots is None else quality.falls_below(dots) * lines,
-        "overshoot": 100 * float(np.median([one["overshoot"] for one in edges])),
+        "overshoot": overshoot,
         "real": None if truth is None else quality.falls_below(truth) * lines,
-        "kept": None if dots is None else quality.kept(edge, dots),
+        "kept": None if dots is None else quality.kept(curves["edges"], dots),
         "direction": 200 * (centre[0] - centre[1]) / (centre[0] + centre[1]),
         "false": quality.false_colours(raw, middle),
     }
-    if values["overshoot"] > 3:
+    if overshoot > 3:
         values["halo"] = float(np.median([one["halo"] for one in edges])) / height * 1000
     for name, seen in curves.items():
         for at in LINES:
@@ -267,16 +275,15 @@ def in_centre(raw, middle, centre, edges, curves):
     return values
 
 
-def in_corners(raw, whole, shape):
+def in_corners(raw: Floats, whole: Found, shape: tuple[int, ...]) -> Values:
     """All values that need the four outer sheets."""
     height, width = raw.shape
-    values = {}
+    values: Values = {}
     sides = sharpness.measure(raw, whole, 1)
     corners = [min(faults.level(sides[n]) / width, 0.5) * 2 * height for n in faults.CORNERS if n in sides]
     if len(corners) == 4:
         values |= {"corners": float(np.median(corners)), "worst": min(corners)}
         values["sideways tilt"], values["upright tilt"] = quality.tilt(sides)
-        values["worst place"] = min(faults.CORNERS, key=lambda n: faults.level(sides[n]))
     bent = faults.distortion(raw, whole)
     values["distortion"] = bent["percent"] if bent else None
     values["dark"] = faults.dark_corners(raw, whole)
@@ -284,7 +291,7 @@ def in_corners(raw, whole, shape):
     return values
 
 
-def complete(raw, whole):
+def complete(raw: Floats, whole: Found) -> bool:
     """Whether all squares of the outer sheets are in the photo, not cut off by its border."""
     corner, scale, _ = sharpness.layout(raw, whole)
     height, width = raw.shape
@@ -293,7 +300,7 @@ def complete(raw, whole):
     return all(aside < x < width - aside and above < y < height - above for x, y in places)
 
 
-def noise_of(one, two):
+def noise_of(one: Path, two: Path) -> Noise | None:
     """Noise from two photos of the same view."""
     images = [load(p) if p.suffix.lower() in RAW else finished(p) for p in (one, two)]
     if images[0].shape != images[1].shape:

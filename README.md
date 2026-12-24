@@ -112,6 +112,7 @@ prek run -a --hook-stage pre-push    # pre-push hooks
 
 ```
 src/realdetail/chart.py      the chart: drawing it, and finding it in a photo
+src/realdetail/shapes.py     types of the data that modules share
 src/realdetail/raw.py        reading RAW files
 src/realdetail/sharpness.py  slanted edges
 src/realdetail/quality.py    texture, real detail and noise

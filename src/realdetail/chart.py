@@ -12,8 +12,11 @@ from pathlib import Path
 from typing import NamedTuple
 
 import numpy as np
+from numpy.typing import NDArray
 from PIL import Image, ImageDraw
 from scipy import ndimage, signal
+
+from realdetail.shapes import Floats, Found, Point
 
 SHEET = (297, 210)  # mm
 SPAN = (1200, 800)  # mm between disc centres
@@ -43,7 +46,7 @@ PAPERS = {
 NAMES = ["top left", "top right", "bottom left", "bottom right", "centre"]
 
 
-def sheet(dots_per_mm=300 / 25.4):
+def sheet(dots_per_mm: float = 300 / 25.4) -> NDArray[np.uint8]:
     """Random black and white discs of many sizes, so there is detail at every scale."""
     random = np.random.default_rng(1)
     width, height = (round(side * dots_per_mm) for side in SHEET)
@@ -63,7 +66,7 @@ def sheet(dots_per_mm=300 / 25.4):
     return page
 
 
-def draw_shapes(page, dots_per_mm):
+def draw_shapes(page: NDArray[np.uint8], dots_per_mm: float) -> None:
     """The disc that shows the position, and two tilted squares that measure sharpness."""
     height, width = page.shape
     angle = math.radians(TILT)
@@ -196,11 +199,11 @@ def write_all(folder: Path) -> None:
 
 def grey(bright: float) -> float:
     """The sRGB value, from 0 to 1, of a lightness L* from 0 to 100."""
-    light = ((bright + 16) / 116) ** 3 if bright > 8 else bright / 903.3
-    return light * 12.92 if light <= 0.0031308 else 1.055 * light ** (1 / 2.4) - 0.055
+    light = float(((bright + 16) / 116) ** 3) if bright > 8 else bright / 903.3
+    return light * 12.92 if light <= 0.0031308 else 1.055 * float(light ** (1 / 2.4)) - 0.055
 
 
-def template(radius):
+def template(radius: float) -> tuple[Floats, Floats]:
     """The disc and its ring, for a disc of `radius` pixels."""
     reach = math.ceil(radius * RING / DISC)
     ys, xs = np.mgrid[-reach : reach + 1, -reach : reach + 1]
@@ -211,11 +214,11 @@ def template(radius):
     return shape, inside.astype(float)
 
 
-def likeness(image, radius):
+def likeness(image: Floats, radius: float) -> Floats:
     """How much each place looks like the disc, from -1 to 1."""
     shape, inside = template(radius)
 
-    def total(values, weights):
+    def total(values: Floats, weights: Floats) -> Floats:
         return signal.fftconvolve(values, weights[::-1, ::-1], mode="same")
 
     count = inside.sum()
@@ -223,8 +226,8 @@ def likeness(image, radius):
     return total(image, shape) / np.sqrt(np.maximum(spread, 1e-6) * (shape**2).sum())
 
 
-def locate(green):
-    """Finds the disc of each sheet. Returns {name: (x, y)} in pixels of `green`."""
+def locate(green: Floats) -> Found:
+    """Finds the disc of each sheet. Returns their places in pixels of `green`."""
     step = max(1, round(green.shape[1] / 600))
     height, width = (side // step * step for side in green.shape)
     small = green[:height, :width].reshape(height // step, step, width // step, step).mean((1, 3))
@@ -236,7 +239,7 @@ def locate(green):
     low, right = slice(round(rows * 0.58), rows), slice(round(columns * 0.58), columns)
     middle = (slice(round(rows * 0.3), round(rows * 0.7)), slice(round(columns * 0.3), round(columns * 0.7)))
     areas = dict(zip(NAMES, [(top, left), (top, right), (low, left), (low, right), middle], strict=True))
-    found = {}
+    found: dict[str, Point] = {}
     for name, (y, x) in areas.items():
         part = best[y, x]
         row, column = np.unravel_index(part.argmax(), part.shape)
@@ -245,10 +248,10 @@ def locate(green):
             dy, dx = ndimage.center_of_mass(around)
             row, column = max(row - 1, 0) + dy, max(column - 1, 0) + dx
             found[name] = ((x.start + column + 0.5) * step, (y.start + row + 0.5) * step)
-    return found
+    return Found(found)
 
 
-def locate_middle(green):
+def locate_middle(green: Floats) -> Found | None:
     """Finds only the middle sheet, for a camera too close or too far for the whole chart.
 
     Returns its place and a first idea of the pixels of `green` for each mm.
@@ -266,7 +269,7 @@ def locate_middle(green):
     for best in np.argsort([-part.max() for part in likely]):
         part = likely[best]
         if part.max() < 0.75:
-            return {}
+            return None
         # A lamp or a stain can look like the disc, but has no black squares beside it.
         spots, count = ndimage.label(part > part.max() * 0.85)
         peaks = ndimage.maximum_position(part, spots, range(1, count + 1))
@@ -274,17 +277,17 @@ def locate_middle(green):
         if peaks:
             break
     else:
-        return {}
+        return None
     # Other sheets may be in view too: take the one nearest to the middle of the photo.
     row, column = min(peaks, key=lambda at: math.hypot(at[0] - part.shape[0] / 2, at[1] - part.shape[1] / 2))
     place = ((middle[1].start + column + 0.5) * step, (middle[0].start + row + 0.5) * step)
-    return {"centre": place, "scale": columns / widths[best] * step}
+    return Found({"centre": place}, float(columns / widths[best] * step))
 
 
-def has_squares(small, place, scale):
+def has_squares(small: Floats, place: Floats, scale: float) -> bool:
     """Whether there is a dark square on both sides of a disc, with white around it."""
 
-    def light(across, reach):
+    def light(across: float, reach: float) -> float:
         row, column = place + np.array([0, across * scale])
         size = max(reach * scale, 0.5)
         rows = slice(max(round(row - size), 0), round(row + size) + 1)
@@ -295,32 +298,32 @@ def has_squares(small, place, scale):
     return max(light(-95, 12), light(95, 12)) < 0.5 * paper
 
 
-def on_board(found):
+def on_board(found: Found) -> bool:
     """Whether the outer sheets hang as on the outdoor board, which is flatter than the wall chart."""
-    corner = {name: np.array(found[name]) for name in NAMES[:4]}
+    corner = {name: np.array(found.places[name]) for name in NAMES[:4]}
     wide = np.hypot(*(corner["top right"] - corner["top left"] + corner["bottom right"] - corner["bottom left"]))
     tall = np.hypot(*(corner["bottom left"] - corner["top left"] + corner["bottom right"] - corner["top right"]))
     # Half way between the two shapes, which differ by a quarter.
     return bool(tall / wide < (SPAN[1] / SPAN[0] + BOARD_SPAN[1] / BOARD_SPAN[0]) / 2)
 
 
-def span(found):
+def span(found: Found) -> tuple[int, int]:
     """The mm between the outer discs, sideways and up and down."""
     return BOARD_SPAN if on_board(found) else SPAN
 
 
-def share(found, green):
+def share(found: Found, green: Floats) -> float:
     """The part of the photo's width between the outer discs."""
-    return round(float(found["top right"][0] - found["top left"][0]) / green.shape[1], 2)
+    return round(float(found.places["top right"][0] - found.places["top left"][0]) / green.shape[1], 2)
 
 
-def windows(found, shape):
+def windows(found: Found, shape: tuple[int, ...]) -> dict[str, tuple[slice, slice]]:
     """The part of each sheet to measure, as slices."""
     height, width = shape
-    scale = (found["top right"][0] - found["top left"][0]) / span(found)[0]
+    scale = (found.places["top right"][0] - found.places["top left"][0]) / span(found)[0]
     h, w = (SHEET[1] / 2 - 16) * scale, (SHEET[0] / 2 - 16) * scale
     parts = {}
-    for name, (x, y) in found.items():
+    for name, (x, y) in found.places.items():
         rows = slice(max(round(y - h), 0), min(round(y + h), height))
         parts[name] = (rows, slice(max(round(x - w), 0), min(round(x + w), width)))
     return parts

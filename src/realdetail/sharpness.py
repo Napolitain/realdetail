@@ -8,12 +8,14 @@ import numpy as np
 from scipy import ndimage
 
 from realdetail.chart import EDGE, NAMES, SQUARE, TILT, span
+from realdetail.raw import green_of
+from realdetail.shapes import Edge, Floats, Found, Point, Sides
 
 STEP = 0.25  # pixels between points of the combined edge
 GRID = np.linspace(0, 0.5, 65)  # cycles per pixel, for whole curves
 
 
-def edge_mtf50(values, along, across, details=None):
+def edge_mtf50(values: Floats, along: Floats, across: Floats, details: list[Edge] | None = None) -> float | None:
     """MTF50 in cycles per pixel of one edge, or None if it cannot be measured.
 
     Each pixel has a position along and across the expected edge, in pixels. `details`
@@ -86,7 +88,7 @@ def edge_mtf50(values, along, across, details=None):
     return float(cycles[below - 1] + (high - 0.5) / (high - low) * (cycles[1] - cycles[0]))
 
 
-def binned(values, places, step):
+def binned(values: Floats, places: Floats, step: float) -> tuple[Floats, Floats] | None:
     """Averages values into steps of position; None if some steps are empty."""
     if len(places) < 20:
         return None
@@ -99,12 +101,12 @@ def binned(values, places, step):
     return np.bincount(index, places)[inner] / count[inner], mean
 
 
-def green_pixels(raw, x, y, reach):
+def green_pixels(raw: Floats, x: float, y: float, reach: float) -> tuple[Floats, Floats, Floats]:
     """Values and positions of the green pixels around a place."""
     top, left = max(int(y - reach), 0), max(int(x - reach), 0)
     part = raw[top : int(y + reach) + 1, left : int(x + reach) + 1]
     rows, columns = np.mgrid[top : top + part.shape[0], left : left + part.shape[1]]
-    full = getattr(raw, "green", None)
+    full = green_of(raw)
     if full is not None:
         part = full[top : top + part.shape[0], left : left + part.shape[1]]
         return part.ravel().astype(float), columns.ravel().astype(float), rows.ravel().astype(float)
@@ -112,18 +114,18 @@ def green_pixels(raw, x, y, reach):
     return part[green].astype(float), columns[green].astype(float), rows[green].astype(float)
 
 
-def centred(raw, x, y, reach):
+def centred(raw: Floats, x: float, y: float, reach: float) -> Point | None:
     """The middle of the dark shape near a place, or None. Bent lines move shapes."""
     for _ in range(6):
         values, columns, rows = green_pixels(raw, x, y, reach)
         if len(values) < 100:
             return None
         inside = values < np.percentile(values, [10, 95]).mean()
-        x, y = columns[inside].mean(), rows[inside].mean()
-    return float(x), float(y)
+        x, y = float(columns[inside].mean()), float(rows[inside].mean())
+    return x, y
 
 
-def square(raw, x, y, scale, details=None):
+def square(raw: Floats, x: float, y: float, scale: float, details: list[Edge] | None = None) -> Sides:
     """MTF50 of the four sides of a printed square: (sideways, up and down) lists."""
     place = centred(raw, x, y, (SQUARE / 2 + 6) * scale)
     if place is None:
@@ -139,7 +141,7 @@ def square(raw, x, y, scale, details=None):
     values = (values - dark) / (bright - dark)
     angle = np.radians(TILT)
     right, down = columns * np.cos(angle) + rows * np.sin(angle), rows * np.cos(angle) - columns * np.sin(angle)
-    sides = ([], [])
+    sides: Sides = ([], [])
     reach = EDGE * scale
     # Bending also changes its size and slant, differently along each direction.
     shapes = []
@@ -156,39 +158,37 @@ def square(raw, x, y, scale, details=None):
             length = shapes[1 - direction][1] - 6 * scale
             near = (np.abs(distance) < reach) & (np.abs(along) < length)
             found = edge_mtf50(values[near], along[near], distance[near], details)
-            if found:
+            if found is not None:
                 sides[direction].append(found)
     return sides
 
 
-def layout(raw, found):
+def layout(raw: Floats, found: Found) -> tuple[dict[str, Floats], float, Floats]:
     """Places of the discs in photo pixels, pixels per mm, and the direction of the rows."""
     # `found` counts pixels of one colour, which are two photo pixels apart.
-    corner = {name: 2 * np.array(found[name]) for name in NAMES if name in found}
-    if len(corner) == 1:
+    corner = {name: 2 * np.array(found.places[name]) for name in NAMES if name in found.places}
+    if found.scale is not None:
         # Only the middle sheet: its two squares are 190 mm apart.
-        scale = 2 * found["scale"]
-        sides = [centred(raw, *(corner["centre"] + (way * 95 * scale, 0)), 28 * scale) for way in (-1, 1)]
-        along = np.subtract(sides[1], sides[0]) if None not in sides else np.array([190 * scale, 0])
+        scale = 2 * found.scale
+        left, right = (centred(raw, *(corner["centre"] + (way * 95 * scale, 0)), 28 * scale) for way in (-1, 1))
+        straight = np.array([190 * scale, 0])
+        along = straight if left is None or right is None else np.subtract(right, left)
         return corner, float(np.hypot(*along)) / 190, along / np.hypot(*along)
     along = (corner["top right"] - corner["top left"] + corner["bottom right"] - corner["bottom left"]) / 2
     return corner, float(np.hypot(*along)) / span(found)[0], along / np.hypot(*along)
 
 
-def measure(raw, found, sensor=1, details=None):
+def measure(raw: Floats, found: Found, sensor: float = 1, details: list[Edge] | None = None) -> dict[str, Point]:
     """MTF50 at each sheet: {name: (sideways, up and down)} in line pairs per mm."""
     per_mm = raw.shape[1] / sensor
     corner, scale, along = layout(raw, found)
-    results = {}
+    results: dict[str, Point] = {}
     for name in corner:
-        edges = []
-        sides = ([], [])
+        sides: Sides = ([], [])
         for way in (-1, 1):
             x, y = corner[name] + way * 95 * scale * along
-            for total, some in zip(sides, square(raw, x, y, scale, edges), strict=True):
+            for total, some in zip(sides, square(raw, x, y, scale, details), strict=True):
                 total += some
-        if details is not None:
-            details += [edge | {"place": name} for edge in edges]
         if min(map(len, sides)) >= 2:
-            results[name] = tuple(float(np.median(side)) * per_mm for side in sides)
+            results[name] = (float(np.median(sides[0])) * per_mm, float(np.median(sides[1])) * per_mm)
     return results

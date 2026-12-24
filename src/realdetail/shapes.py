@@ -1,0 +1,187 @@
+"""The shapes of the data that the other modules hand to each other."""
+
+from pathlib import Path
+from typing import NamedTuple, NotRequired, TypedDict
+
+import numpy as np
+from numpy.typing import NDArray
+
+type Floats = NDArray[np.floating]
+type Point = tuple[float, float]  # x, y in pixels
+type Sides = tuple[list[float], list[float]]  # sharpness of the edges: sideways, up and down
+type Values = dict[str, float | None]
+
+
+class Found(NamedTuple):
+    """Where the discs of the chart are, in pixels of one colour."""
+
+    places: dict[str, Point]
+    scale: float | None = None  # pixels for each mm, roughly, if only the middle sheet was looked for
+
+
+class Edge(TypedDict):
+    """What one slanted edge shows besides its MTF50."""
+
+    curve: Floats
+    halo: float
+    peak: float
+    fine: float | None
+    peaked: float
+    overshoot: float
+
+
+class Bend(TypedDict):
+    """Distortion in %, and how unsure it is."""
+
+    percent: float
+    unsure: float
+
+
+class Noise(TypedDict):
+    """Noise of plain paper."""
+
+    grain: float
+    blotches: float
+    colour_noise: float
+    smoothed: bool
+
+
+class View(TypedDict):
+    """Pictures of a photo, and their places in mm from the middle of the chart: left, top, width, height."""
+
+    whole: str
+    sheet: str
+    wholeAt: list[float]
+    sheetAt: list[float]
+
+
+class Look(TypedDict):
+    """A quick check of one photo: where the chart is, how sharp and light it is, and a tiny copy."""
+
+    seen: float
+    tilt: float
+    sharp: float | None
+    light: float
+    tiny: Floats
+
+
+class Shot(TypedDict):
+    """The exposure of a photo."""
+
+    seconds: float
+    aperture: float
+    iso: int
+
+
+class Unmeasured(NamedTuple):
+    """A photo that could not be measured at all, and why."""
+
+    path: Path
+    problem: str
+
+
+class Taken(TypedDict):
+    """A photo and its values."""
+
+    path: Path
+    values: Values
+
+
+class Measured(Taken):
+    """Everything that one photo shows. With a `problem`, there are no values."""
+
+    kind: str
+    megapixels: float
+    scale: float
+    crop: str
+    view: View
+    seen: float
+    lines: int
+    curves: NotRequired[dict[str, Floats]]
+    corners: NotRequired[list[str]]
+    hung: NotRequired[str]
+    problem: NotRequired[str]
+
+
+class Item(Measured):
+    """A measured photo, with what its file and its folders say."""
+
+    camera: str
+    series: str
+    stated: float
+    lens: str
+    reach: list[float]
+    shot: Shot
+    lux: float | None
+    lenses: list[float]
+    cam: str
+
+
+class Scored(TypedDict):
+    """Values, and the most lines that the pixels can hold."""
+
+    lines: int
+    values: Values
+
+
+class Row(Scored):
+    """One line of the report: all photos of one camera at one zoom."""
+
+    cam: str
+    camera: str
+    lens: str
+    reach: list[float]
+    series: str
+    kind: str
+    megapixels: int
+    focal: int
+    photos: int
+    spread: float
+    range: list[float] | None
+    unstable: bool
+    scale: float
+    smoothed: bool
+    crop: str
+    corners: list[str] | None
+    shot: Shot
+    lux: float | None
+    view: View
+    hung: str | None
+    curves: dict[str, list[float]]
+    doubt: NotRequired[bool]
+    limit: NotRequired[list[str]]
+
+
+class About(TypedDict, total=False):
+    """One camera in names.json."""
+
+    name: str
+    lenses: list[float] | str
+
+
+Changes = TypedDict("Changes", {"changes lenses": bool}, total=False)
+
+
+class Known(About, Changes):
+    """One camera in names.json, with the key that has a space."""
+
+
+class Line(TypedDict):
+    """One line of the page: a camera, or one lens of it."""
+
+    id: str
+    name: str
+    lenses: list[float] | str
+    lens: str
+
+
+class Report(TypedDict):
+    """The data in report.html."""
+
+    cameras: list[Line]
+    grid: list[float]
+    rows: list[Row]
+    notes: list[str]
+    problems: list[str]
+    titles: dict[str, str]
+    printed: str

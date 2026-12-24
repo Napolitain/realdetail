@@ -1,15 +1,22 @@
 """Whether a photo's detail is real: curves, halos, colours and noise, from chart photos."""
 
+import math
+
 import numpy as np
+from numpy.typing import NDArray
 from scipy import ndimage
 
+from realdetail.raw import colours_of
+from realdetail.shapes import Floats, Found, Noise, Point
 from realdetail.sharpness import GRID, layout
 
 FAIR = 8e6  # pixels: grain is given as if every photo had this many
 PAPER = 0.4  # brightness of white paper that grain is given for
 
 
-def texture_curves(cross, plain, own, filled):
+def texture_curves(
+    cross: NDArray[np.complexfloating], plain: Floats, own: Floats, filled: bool
+) -> tuple[Floats, Floats]:
     """Contrast of the printed dots, and how much of what is seen was really printed.
 
     Both are on GRID, in cycles per pixel. `cross`, `plain` and `own` are sums of spectra:
@@ -31,7 +38,7 @@ def texture_curves(cross, plain, own, filled):
     return np.interp(GRID, steps, curve), np.interp(GRID, steps, real)
 
 
-def falls_below(curve, level=0.5):
+def falls_below(curve: Floats, level: float = 0.5) -> float:
     """Where a curve on GRID first falls below a level, in cycles per pixel."""
     low = np.flatnonzero(curve < level)
     if not len(low):
@@ -42,13 +49,13 @@ def falls_below(curve, level=0.5):
     return float(GRID[i - 1] + (curve[i - 1] - level) / (curve[i - 1] - curve[i]) * (GRID[i] - GRID[i - 1]))
 
 
-def kept(edges, dots):
+def kept(edges: Floats, dots: Floats) -> float:
     """Contrast of random dots in % of that of edges. Even sharpening gives 100."""
     used = (GRID > 0.03) & (GRID < 0.4)
     return 100 * float(np.maximum(dots[used], 0).mean() / edges[used].mean())
 
 
-def walls(shape, place, scale):
+def walls(shape: tuple[int, ...], place: Point | Floats, scale: float) -> list[tuple[slice, slice]]:
     """The plain wall left and right of the middle sheet, as slices of one colour plane."""
     height, width = shape
     x, y = place
@@ -61,19 +68,19 @@ def walls(shape, place, scale):
     return parts
 
 
-def spread(values):
+def spread(values: Floats) -> float:
     """Standard deviation without outliers, also right for values rounded to a few steps."""
     values = values - np.median(values)
     limit = 4 * values.std()
     return float(values[np.abs(values) <= limit].std())
 
 
-def averaged(image, size):
+def averaged(image: Floats, size: int) -> Floats:
     height, width = (side // size * size for side in image.shape)
     return image[:height, :width].reshape(height // size, size, width // size, size).mean((1, 3))
 
 
-def noise(first, second, found):
+def noise(first: Floats, second: Floats, found: Found) -> Noise | None:
     """Noise of the plain wall, from what differs between two photos of it, or None.
 
     grain: of single pixels, in %, for equal size and brightness. blotches: how much more is
@@ -102,14 +109,14 @@ def noise(first, second, found):
     return {
         "grain": 100 * float(np.mean(grains)) * float(np.sqrt(FAIR / first.size)) * bright,
         "blotches": float(np.mean(spots) / np.mean(grains)),
-        "colour noise": 100 * float(np.sqrt(np.mean(np.square(colours)))) * bright,
+        "colour_noise": 100 * float(np.sqrt(np.mean(np.square(colours)))) * bright,
         "smoothed": float(np.mean(alike)) > 0.15,
     }
 
 
-def false_colours(raw, found):
+def false_colours(raw: Floats, found: Found) -> float | None:
     """Colour in the black and white dots, in % of white, or None without finished colours."""
-    colours = getattr(raw, "colours", None)
+    colours = colours_of(raw)
     if colours is None:
         return None
     corner, scale, _ = layout(raw, found)
@@ -127,7 +134,7 @@ def false_colours(raw, found):
     return 100 * float(np.sqrt(max(np.mean(parts) - (np.mean(plain) if plain else 0), 0)))
 
 
-def tint(part):
+def tint(part: Floats) -> float:
     """How much the colour differs from pixel to pixel, as a variance."""
     seen = np.maximum(part, 0) ** (1 / 2.2)
     total = 0.0
@@ -137,11 +144,11 @@ def tint(part):
     return total / 2
 
 
-def tilt(sides):
+def tilt(sides: dict[str, Point]) -> tuple[float, float]:
     """How much sharper the left is than the right, and the top than the bottom, in %."""
 
-    def both(one, two):
-        return float(np.sqrt(np.prod(sides[one]) * np.prod(sides[two]))) ** 0.5
+    def both(one: str, two: str) -> float:
+        return math.sqrt(float(np.sqrt(np.prod(sides[one]) * np.prod(sides[two]))))
 
     left, right = both("top left", "bottom left"), both("top right", "bottom right")
     top, bottom = both("top left", "top right"), both("bottom left", "bottom right")

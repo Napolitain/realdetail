@@ -1,18 +1,20 @@
 """A made-up camera that draws photos of the wall with a known blur, bending and noise."""
 
 import functools
+from pathlib import Path
 
 import numpy as np
 from PIL import Image
 from scipy import ndimage
 
-from realdetail import chart
+from realdetail import chart, photos
+from realdetail.shapes import Floats, Found, Measured
 
 FINE = 2  # points drawn across each pixel
 WALL = 0.33  # mm for each pixel of the drawn wall
 
 
-def draw_wall(board=False):
+def draw_wall(board: bool = False) -> Floats:
     """The five sheets, taped up as the instructions say, on a wall or on the outdoor board."""
     size = (round(chart.SHEET[0] / WALL), round(chart.SHEET[1] / WALL))
     page = np.asarray(Image.fromarray(chart.sheet(9)).resize(size, Image.Resampling.BOX)) / 255
@@ -36,7 +38,7 @@ def draw_wall(board=False):
     return wall
 
 
-def fill(wall, place, size, light):
+def fill(wall: Floats, place: tuple[int, int], size: tuple[int, int], light: float) -> None:
     """Draws a plain rectangle; `place` is its middle in mm from the middle of the wall."""
     left, top = 950 + place[0] - size[0] / 2, 650 + place[1] - size[1] / 2
     rows = slice(round(top / WALL), round((top + size[1]) / WALL))
@@ -46,19 +48,21 @@ def fill(wall, place, size, light):
 class Camera:
     """`shape` is coarser than a real camera, so that the tests are quick."""
 
-    def __init__(self, shape=(2400, 3200), sensor=34.6, barrel=0.0, board=False):
+    def __init__(
+        self, shape: tuple[int, int] = (2400, 3200), sensor: float = 34.6, barrel: float = 0.0, board: bool = False
+    ) -> None:
         self.shape, self.sensor, self.barrel = shape, sensor, barrel
         self.random = np.random.default_rng(3)
         self.wall = draw_wall(board)
 
     @functools.lru_cache(maxsize=4)  # noqa: B019 (cameras are few and short-lived)
-    def photo(self, place, focal, blur):
+    def photo(self, place: tuple[float, float, float], focal: float, blur: float) -> Floats:
         """The wall through a lens. Each pixel averages the light on its area."""
         fine = ndimage.gaussian_filter(self.view(place, focal), blur * FINE)
         return fine.reshape(self.shape[0], FINE, self.shape[1], FINE).mean((1, 3))
 
     @functools.lru_cache(maxsize=1)  # noqa: B019
-    def view(self, place, focal):
+    def view(self, place: tuple[float, float, float], focal: float) -> Floats:
         """The wall as seen from the tripod, pointed at the middle sheet."""
         x, y, z = place
         height, width = self.shape[0] * FINE, self.shape[1] * FINE
@@ -74,6 +78,28 @@ class Camera:
         right, ahead = u * np.cos(aside) + ahead * np.sin(aside), ahead * np.cos(aside) - u * np.sin(aside)
         rows, columns = (y + z * down / ahead + 650) / WALL, (x + z * right / ahead + 950) / WALL
         return ndimage.map_coordinates(self.wall, [rows, columns], order=1, mode="nearest")
+
+
+def middle_of(green: Floats) -> tuple[Found, float]:
+    """The middle sheet, which must be found, and its pixels for each mm."""
+    found = chart.locate_middle(green)
+    assert found is not None
+    assert found.scale is not None
+    return found, found.scale
+
+
+def measured(path: Path) -> Measured:
+    """All values of a photo, which must be measurable."""
+    found = photos.measure(path)
+    assert not isinstance(found, photos.Unmeasured)
+    return found
+
+
+def value(photo: Measured, name: str) -> float:
+    """One value of a photo, which must be there."""
+    found = photo["values"].get(name)
+    assert found is not None, name
+    return found
 
 
 def near(name: str, value: float | None, true: float, allowed: float) -> None:

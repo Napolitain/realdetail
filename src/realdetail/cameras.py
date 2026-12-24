@@ -18,26 +18,47 @@ import json
 import pickle
 import re
 from collections import defaultdict
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
+from typing import NamedTuple, cast
 
 import numpy as np
 
 from realdetail import chart, page, photos, sharpness
 from realdetail.photos import COLUMNS, CURVES, FINISHED, LINES, RAW, REAL, SMALL, VALUES
-from realdetail.raw import exif
+from realdetail.raw import exif, number
+from realdetail.shapes import Item, Known, Line, Measured, Noise, Report, Row, Scored, Shot, Taken, Unmeasured, Values
 
 ROUND = re.compile(r"\d.*|round-\d+")  # folders that say when or at what zoom a photo was taken, not how
 STABLE = 0.05  # rounds of a test may differ this much
 DIAGONAL = 43.27  # mm, of the full-frame sensor that "35 mm equivalent" refers to
 
 
-def series(path, folder):
+class Key(NamedTuple):
+    """What photos of one row have in common."""
+
+    cam: str
+    kind: str
+    megapixels: int
+    focal: float
+    series: str
+
+
+class Failure(NamedTuple):
+    """A photo without values, its camera, and what went wrong."""
+
+    camera: str
+    path: Path
+    problem: str
+
+
+def series(path: Path, folder: Path) -> str:
     """Folders between the camera and the photo, such as jpeg-pro-mode, without numbers."""
     return " ".join(part for part in path.relative_to(folder).parts[1:-1] if not ROUND.fullmatch(part))
 
 
-def lens(path):
+def lens(path: Path) -> tuple[float, str, list[float], Shot]:
     """What the file says: equivalent focal length or 0, name and zoom range of the lens, and the exposure."""
     try:
         if path.suffix.lower() in RAW:
@@ -50,20 +71,23 @@ def lens(path):
             with Image.open(path) as image:
                 tags = image.getexif().get_ifd(34665)
         found = tags.get(41989)
-        reach = [round(float(mm), 1) for mm in (tags.get(42034) or ())[:2]]
+        limits = tags.get(42034) or ()
+        if not isinstance(limits, tuple):
+            raise TypeError("the zoom range of a lens must be several numbers")
+        reach = [round(number(mm), 1) for mm in limits[:2]]
         name = str(tags.get(42036) or "").strip("\0 ")
         speed = tags.get(34855)
-        shot = {
-            "seconds": float(tags.get(33434) or 0),
-            "aperture": round(float(tags.get(33437) or 0), 1),
-            "iso": int((speed[0] if isinstance(speed, tuple) else speed) or 0),
+        shot: Shot = {
+            "seconds": number(tags.get(33434)),
+            "aperture": round(number(tags.get(33437)), 1),
+            "iso": int(number(speed[0] if isinstance(speed, tuple) else speed)),
         }
-        return float(found[0] if isinstance(found, tuple) else found or 0), name, reach, shot
+        return number(found[0] if isinstance(found, tuple) else found), name, reach, shot
     except OSError, SyntaxError, TypeError, ValueError, ZeroDivisionError:
         return 0.0, "", [], {"seconds": 0, "aperture": 0, "iso": 0}
 
 
-def focal_length(written, seen, lenses=()):
+def focal_length(written: float, seen: float, lenses: Sequence[float] = ()) -> float:
     """What the file says if the photo agrees; some files leave out the camera's own zoom.
 
     `seen` depends on the exact distance, so it can be some percent wrong. Then it is the
@@ -74,15 +98,15 @@ def focal_length(written, seen, lenses=()):
     return next((mm for mm in lenses if abs(mm / seen - 1) < 0.04), seen)
 
 
-def lux_of(path, light):
+def lux_of(path: Path, light: Mapping[str, float]) -> float | None:
     """The light of the longest folder in `light` that holds the photo, or None."""
     fits = [folder for folder in light if not folder or path.is_relative_to(folder)]
     return light[max(fits, key=len)] if fits else None
 
 
-def grouped(results, distance):
+def grouped(results: list[Item], distance: float) -> dict[Key, list[Item]]:
     """Photos with the same camera, lens, kind, size and focal length."""
-    groups = defaultdict(list)
+    groups: dict[Key, list[Item]] = defaultdict(list)
     for item in sorted(results, key=lambda r: str(r["path"])):
         focal = focal_length(item["stated"], DIAGONAL * distance / item["seen"], item["lenses"])
         for key in groups:
@@ -91,8 +115,8 @@ def grouped(results, distance):
                 groups[key].append(item)
                 break
         else:
-            key = (item["cam"], item["kind"], round(item["megapixels"]), focal, item["series"])
-            groups[key].append(item)
+            new = Key(item["cam"], item["kind"], round(item["megapixels"]), focal, item["series"])
+            groups[new].append(item)
     return groups
 
 
@@ -105,17 +129,16 @@ NOT_MEASURING = (
 )  # changes to these keep the remembered results
 
 
-def known(job, *paths):
+def known[T](name: str, job: Callable[..., T], *paths: Path) -> T:
     """The result of `job` on these photos, kept beside them until a photo or this program changes."""
-    paths = [Path(path) for path in paths]
     code = [p for p in sorted(Path(__file__).parent.glob("*.py")) if p.name not in NOT_MEASURING]
     program = hashlib.sha256(b"".join(p.read_bytes() for p in code))
     for path in paths:
         about = path.stat()
         program.update(f"{path} {about.st_size} {about.st_mtime_ns} ".encode())
-    kept = paths[0].parent / ".measured" / f"{job.__name__}-{program.hexdigest()[:24]}"
+    kept = paths[0].parent / ".measured" / f"{name}-{program.hexdigest()[:24]}"
     if kept.exists():
-        return pickle.loads(kept.read_bytes())
+        return cast("T", pickle.loads(kept.read_bytes()))
     result = job(*paths)
     kept.parent.mkdir(exist_ok=True)
     part = kept.with_suffix(".part")
@@ -124,7 +147,7 @@ def known(job, *paths):
     return result
 
 
-def workers(files):
+def workers(files: list[Path]) -> int:
     """How many photos to measure at once: large ones need several GB of memory each."""
     from PIL import Image
     from pillow_heif import register_heif_opener
@@ -144,35 +167,28 @@ def workers(files):
     return 4
 
 
-def report(folder, distance):
+def report(folder: Path, distance: float) -> str:
     """Measures everything in `folder`, and writes report.html, report.md and all-values.csv there."""
     names = known_cameras(folder)
-    light = json.loads((folder / "light.json").read_text()) if (folder / "light.json").exists() else {}
+    lamps = folder / "light.json"
+    light = cast("dict[str, float]", json.loads(lamps.read_text())) if lamps.exists() else {}
     files = [p for p in sorted(folder.rglob("*")) if p.suffix.lower() in RAW | FINISHED]
     with ProcessPoolExecutor(max_workers=workers(files)) as pool:
-        results = list(pool.map(functools.partial(known, photos.measure), files))
-        for item in results:
-            item["camera"] = item["path"].relative_to(folder).parts[0]
-            item["series"] = series(item["path"], folder)
-            item["stated"], item["lens"], item["reach"], item["shot"] = lens(item["path"])
-            item["lux"] = lux_of(item["path"].relative_to(folder), light)
-            about = names.get(item["camera"], {})
-            item["lenses"] = about["lenses"] if isinstance(about.get("lenses"), list) else []
-            # On a camera that changes lenses, every lens is compared on its own.
-            changes = about.get("changes lenses")
-            item["cam"] = f"{item['camera']} {item['lens'] or 'unknown lens'}" if changes else item["camera"]
-        good = [item for item in results if "values" in item]
+        results = list(pool.map(functools.partial(known, "measure", photos.measure), files))
+        good = [described(result, folder, names, light) for result in results if not isinstance(result, Unmeasured)]
         groups = sorted(grouped(good, distance).items(), key=lambda g: (g[0][1], g[0][3] // 4, g[0][0], g[0][2]))
+        noise: Callable[..., Noise | None] = functools.partial(known, "noise_of", photos.noise_of)
         pairs = {
-            key: pool.submit(known, photos.noise_of, *(i["path"] for i in items[-2:]))
+            key: pool.submit(noise, *(i["path"] for i in items[-2:]))
             for key, items in groups
             if len(items) > 1 and items[-1]["values"]
         }
         grains = {key: job.result() for key, job in pairs.items()}
     rows = [row(key, items, grains.get(key)) for key, items in groups]
-    problems = [item for item in results if "problem" in item]
-    marks = [{"doubt": doubtful(r), "limit": [n for n in SHARPNESS if at_limit(r, n)]} for r in rows]
-    write(folder, [r | mark for r, mark in zip(rows, marks, strict=True)], problems, COLUMNS | REAL, names)
+    problems = [failure for result in results if (failure := failed(result, folder)) is not None]
+    for r in rows:
+        r["doubt"], r["limit"] = doubtful(r), [n for n in SHARPNESS if at_limit(r, n)]
+    write(folder, rows, problems, COLUMNS | REAL, names)
     rows = [r for r in rows if r["values"]["centre"] is not None or r["values"]["real"] is not None]
     text = "\n".join(document(rows, problems, folder))
     (folder / "report.md").write_text(text)
@@ -181,36 +197,67 @@ def report(folder, distance):
         start = ["camera", "lens", "series", "kind", "megapixels", "focal", "photos", "spread", "scale"]
         writer.writerow([*start[:-2], "spread %", "px/mm", "seconds", "aperture", "iso", *VALUES.values()])
         for r in rows:
+            plain: dict[str, object] = dict(r)
             writer.writerow(
-                [*(r[name] for name in start), *r["shot"].values(), *(r["values"].get(name) for name in VALUES)]
+                [*(plain[name] for name in start), *r["shot"].values(), *(r["values"].get(name) for name in VALUES)]
             )
     return text
 
 
-def unstable(items, score):
+def unstable(items: Sequence[Taken], score: str) -> bool:
     """Whether the rounds of a test differ by more than STABLE: the camera changes its mind."""
-    rounds = defaultdict(list)
+    rounds: dict[str, list[float]] = defaultdict(list)
     for item in items:
         number = next((part for part in item["path"].parts if part.startswith("round-")), "")
-        if item["values"].get(score):
-            rounds[number].append(item["values"][score])
+        if value := item["values"].get(score) or 0.0:
+            rounds[number].append(value)
     typical = [float(np.median(values)) for values in rounds.values()]
     return len(typical) > 1 and max(typical) / min(typical) - 1 > STABLE
 
 
-def row(key, items, grain):
+def described(result: Measured, folder: Path, names: dict[str, Known], light: dict[str, float]) -> Item:
+    """A measured photo, with what its file and its folders say."""
+    path = result["path"]
+    camera = path.relative_to(folder).parts[0]
+    stated, glass, reach, shot = lens(path)
+    about = names.get(camera, {})
+    lenses = about.get("lenses")
+    return {
+        **result,
+        "camera": camera,
+        "series": series(path, folder),
+        "stated": stated,
+        "lens": glass,
+        "reach": reach,
+        "shot": shot,
+        "lux": lux_of(path.relative_to(folder), light),
+        "lenses": lenses if isinstance(lenses, list) else [],
+        # On a camera that changes lenses, every lens is compared on its own.
+        "cam": f"{camera} {glass or 'unknown lens'}" if about.get("changes lenses", False) else camera,
+    }
+
+
+def failed(result: Measured | Unmeasured, folder: Path) -> Failure | None:
+    """What went wrong with a photo, or None."""
+    path, problem = result if isinstance(result, Unmeasured) else (result["path"], result.get("problem"))
+    return Failure(path.relative_to(folder).parts[0], path, problem) if problem is not None else None
+
+
+def row(key: Key, items: list[Item], grain: Noise | None) -> Row:
     cam, kind, megapixels, focal, series_name = key
-    values = {}
+    values: Values = {}
     for name in VALUES:
-        known = [item["values"][name] for item in items if item["values"].get(name) is not None]
+        known = [value for item in items if (value := item["values"].get(name)) is not None]
         # Corners must have been measured in most of the photos.
         values[name] = float(np.median(known)) if len(known) * 2 > len(items) else None
-    values |= {name: grain[name] if grain else None for name in ("grain", "blotches", "colour noise")}
+    values["grain"] = grain["grain"] if grain else None
+    values["blotches"] = grain["blotches"] if grain else None
+    values["colour noise"] = grain["colour_noise"] if grain else None
     # Small sheets, as in ultra-wide photos, give only real detail.
-    score = "real" if all(item["values"].get("real") for item in items if item["values"]) else "centre"
-    scores = [item["values"][score] for item in items if item["values"].get(score)] or [1.0]
+    score = "real" if all(item["values"].get("real") or 0.0 for item in items if item["values"]) else "centre"
+    scores = [value for item in items if (value := item["values"].get(score) or 0.0)] or [1.0]
     typical = min(items, key=lambda item: abs((item["values"].get(score) or 0) - np.median(scores)))
-    curves = [item["curves"] for item in items if item.get("curves")]
+    curves = [item["curves"] for item in items if "curves" in item]
     names = [name for name in CURVES if curves and all(name in one for one in curves)]
     return {
         "cam": cam,
@@ -228,7 +275,7 @@ def row(key, items, grain):
         "scale": round(float(np.median([item["scale"] for item in items])), 2),
         "smoothed": bool(grain and grain["smoothed"]),
         "crop": typical["crop"],
-        "corners": typical.get("corners") or next((i["corners"] for i in items if i.get("corners")), None),
+        "corners": typical.get("corners") or next((i["corners"] for i in items if "corners" in i), None),
         "shot": typical["shot"],
         "lux": typical["lux"],
         "view": typical["view"],
@@ -244,38 +291,39 @@ DIGITS = {"grain": 2, "fringes": 2, "distortion": 1, "dark": 1, "halo": 1, "fals
 DIGITS |= {"colour noise": 2, "blotches": 1}
 
 
-def at_limit(r, name):
+def at_limit(r: Scored, name: str) -> bool:
     """Whether a sharpness is the most that the pixels can hold, so that the true value is higher or unknown."""
     value = r["values"].get(name)
     return name in SHARPNESS and value is not None and value >= 0.995 * r["lines"] / 2
 
 
-def cell(r, name):
+def cell(r: Row, name: str) -> str:
     value = r["values"].get(name)
     mark = "*" if name == "grain" and r["smoothed"] else "+" if at_limit(r, name) else ""
     return "-" if value is None else f"{value:.{DIGITS.get(name, 0)}f}{mark}"
 
 
-def doubtful(r):
+def doubtful(r: Row) -> bool:
     return r["scale"] < SMALL or r["photos"] < 2 or r["spread"] > 15 or r["unstable"]
 
 
-def label(r):
+def label(r: Row) -> str:
     doubt = " (?)" if doubtful(r) else ""
     return f"{r['focal']} | {r['cam']} {r['series']}{doubt}"
 
 
-def table(rows, columns, last=()):
+def table(rows: list[Row], columns: dict[str, str], last: Sequence[tuple[str, str]] = ()) -> list[str]:
     """A markdown table; `last` has further titles and the keys of their values."""
     lines = [f"| mm | Camera | {' | '.join([*columns.values(), *(title for title, _ in last)])} |"]
     lines.append("|---" * (len(columns) + len(last) + 2) + "|")
     for r in rows:
-        cells = [cell(r, name) for name in columns] + [str(r[key]) for _, key in last]
+        plain: dict[str, object] = dict(r)
+        cells = [cell(r, name) for name in columns] + [str(plain[key]) for _, key in last]
         lines.append(f"| {label(r)} | {' | '.join(cells)} |")
     return [*lines, ""]
 
 
-def curves(rows):
+def curves(rows: list[Row]) -> list[str]:
     lines = [f"| mm | Camera | Contrast of | {' | '.join(map(str, LINES))} |", "|---" * (len(LINES) + 3) + "|"]
     for r in rows:
         for name, title in CURVES.items():
@@ -283,7 +331,7 @@ def curves(rows):
     return [*lines, ""]
 
 
-def processing(rows):
+def processing(rows: list[Row]) -> list[str]:
     """What changes from RAW to the finished photo, where a camera has both for one lens."""
     names = ("centre", "corners", "texture", "real", "grain", "colour noise", "blotches")
     lines = []
@@ -296,7 +344,9 @@ def processing(rows):
         cells = []
         for name in names:
             before, after = raw["values"].get(name), r["values"].get(name)
-            cells.append(f"x{after / before:.2f}" if before and after else "-")
+            cells.append(
+                f"x{after / before:.2f}" if before is not None and after is not None and before * after else "-"
+            )
         lines.append(f"| {label(r)} | {' | '.join(cells)} |")
     if not lines:
         return []
@@ -304,7 +354,7 @@ def processing(rows):
     return [f"| mm | Camera | {titles} |", "|---" * (len(names) + 2) + "|", *lines, ""]
 
 
-def document(rows, problems, folder):
+def document(rows: list[Row], problems: list[Failure], folder: Path) -> list[str]:
     lines = ["# Camera comparison", "", "Sharpness is in LW/PH (line widths per picture height): higher is better.", ""]
     for kind, title in (
         ("RAW", "RAW: lens and sensor"),
@@ -343,11 +393,11 @@ def document(rows, problems, folder):
     ]
     if problems:
         lines += ["", "Not measured:"]
-        lines += [f"- {item['path'].relative_to(folder)}: {item['problem']}" for item in problems]
+        lines += [f"- {item.path.relative_to(folder)}: {item.problem}" for item in problems]
     return [*lines, ""]
 
 
-def printed():
+def printed() -> str:
     """The same part as it was printed."""
     left, top, width, height = (round(side * page.DOTS) for side in page.PIECE)
     sheet = chart.sheet(page.DOTS * 4).astype(np.float32) / 255
@@ -357,34 +407,35 @@ def printed():
     return page.jpeg(sheet[y : y + height, x : x + width] * 0.9)
 
 
-def known_cameras(folder):
-    file = Path(folder) / "names.json"
-    return json.loads(file.read_text()) if file.exists() else {}
+def known_cameras(folder: Path) -> dict[str, Known]:
+    file = folder / "names.json"
+    return cast("dict[str, Known]", json.loads(file.read_text())) if file.exists() else {}
 
 
-def lines_of(rows, names):
+def lines_of(rows: list[Row], names: dict[str, Known]) -> Iterator[Line]:
     """One line of the page for each camera, or for each lens of a camera that changes lenses."""
     for camera in dict.fromkeys([*names, *(r["camera"] for r in rows)]):
         about = names.get(camera, {"name": camera.replace("-", " ")})
         mine = [r for r in rows if r["camera"] == camera]
         for name in dict.fromkeys(r["cam"] for r in mine) or [camera]:
-            glass = next((r["lens"] for r in mine if r["cam"] == name), "") if about.get("changes lenses") else ""
+            glass = (
+                next((r["lens"] for r in mine if r["cam"] == name), "") if about.get("changes lenses", False) else ""
+            )
             yield {"id": name, "name": about["name"], "lenses": about.get("lenses", "zoom"), "lens": glass}
 
 
-def write(folder, rows, problems, titles, names):
+def write(
+    folder: Path, rows: list[Row], problems: list[Failure], titles: dict[str, str], names: dict[str, Known]
+) -> None:
     """Writes report.html."""
-    folder = Path(folder)
     file = folder / "notes.md"
     notes = [line[2:] for line in file.read_text().splitlines() if line[:2] == "- "] if file.exists() else []
-    data = {
+    data: Report = {
         "cameras": list(lines_of(rows, names)),
         "grid": sharpness.GRID.tolist(),
         "rows": rows,
         "notes": notes,
-        "problems": [
-            f"{names.get(p['camera'], {}).get('name', p['camera'])}, {p['path'].name}: {p['problem']}" for p in problems
-        ],
+        "problems": [f"{names.get(p.camera, {}).get('name', p.camera)}, {p.path.name}: {p.problem}" for p in problems],
         "titles": titles,
         "printed": printed(),
     }

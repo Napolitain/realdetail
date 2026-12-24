@@ -1,9 +1,14 @@
 """Reads RAW files: brightness from 0 to 1, upright, and always starting with a red pixel."""
 
+from collections.abc import Sequence
 from pathlib import Path
+from typing import SupportsFloat
 
 import numpy as np
+from numpy.typing import NDArray
 from PIL.TiffImagePlugin import ImageFileDirectory_v2
+
+from realdetail.shapes import Floats
 
 
 class Unreadable(Exception):
@@ -13,53 +18,78 @@ class Unreadable(Exception):
 class Developed(np.ndarray):
     """A photo that also has green, or all colours, for every pixel."""
 
-    green = colours = None
+    green: Floats | None = None
+    colours: Floats | None = None
 
 
-def exif(path):
+def green_of(raw: Floats) -> Floats | None:
+    """The green of every pixel, if the photo has it."""
+    return raw.green if isinstance(raw, Developed) else None
+
+
+def colours_of(raw: Floats) -> Floats | None:
+    """All colours of every pixel, if the photo has them."""
+    return raw.colours if isinstance(raw, Developed) else None
+
+
+def exif(path: Path) -> dict[int, object]:
     """The tags of a DNG file, without decoding the photo."""
     with Path(path).open("rb") as file:
         first = ImageFileDirectory_v2(file.read(8))
         file.seek(first.next)
         first.load(file)
-        tags = dict(first)
+        tags: dict[int, object] = dict(first)
         if 34665 in tags:
             file.seek(0)
             second = ImageFileDirectory_v2(file.read(8))
-            file.seek(tags[34665])
+            file.seek(int(number(tags[34665])))
             second.load(file)
             tags |= dict(second)
     return tags
 
 
-def with_green(frame, green):
+def number(tag: object) -> float:
+    """The value of a tag as a number, or 0 without one."""
+    if not tag:
+        return 0.0
+    if not isinstance(tag, str | bytes | SupportsFloat):
+        raise TypeError(f"not a number: {type(tag).__name__}")
+    return float(tag)
+
+
+def with_green(frame: Floats, green: Floats) -> Developed:
     """Keeps the green of every pixel next to a photo that has it, for finer measurements."""
     photo = frame.view(Developed)
     photo.green = green
     return photo
 
 
-def mosaic(image, pattern, black, white, flip):
+def developed(image: NDArray[np.number], black: Sequence[float], white: float, flip: int) -> Developed:
+    """A photo already developed into colours: keeps one colour for each pixel, like a sensor."""
+    dark = np.array(black[:3], np.float32)
+    light = (image[..., :3].astype(np.float32) - dark) / (white - dark)
+    if flip == 3:
+        light = np.ascontiguousarray(light[::-1, ::-1])
+    full = light[..., 1]
+    flat = full.copy()
+    flat[0::2, 0::2], flat[1::2, 1::2] = light[0::2, 0::2, 0], light[1::2, 1::2, 2]
+    rows, columns = (side // 2 * 2 for side in flat.shape)
+    return with_green(flat[:rows, :columns], full[:rows, :columns])
+
+
+def mosaic(
+    image: NDArray[np.number], pattern: NDArray[np.integer] | None, black: Sequence[float], white: float, flip: int
+) -> Floats:
     """Brightness from 0 to 1, upright, and always starting with a red pixel."""
-    image = image.astype(np.float32)
     if image.ndim == 3:
-        # Already developed into colours: keep one colour for each pixel, like a sensor.
-        image = (image[..., :3] - np.float32(black[:3])) / (white - np.float32(black[:3]))
-        full = image[..., 1]
-        flat = full.copy()
-        flat[0::2, 0::2], flat[1::2, 1::2] = image[0::2, 0::2, 0], image[1::2, 1::2, 2]
-        rows, columns = (side // 2 * 2 for side in flat.shape)
-        if flip == 3:
-            # Turned around, the colours start with blue: lay them out again instead.
-            return mosaic(np.ascontiguousarray(image[::-1, ::-1]), None, [0, 0, 0], 1.0, 0)
-        return with_green(flat[:rows, :columns], full[:rows, :columns])
-    else:
-        if pattern is None or pattern.shape != (2, 2):
-            raise Unreadable("this RAW file has an unusual colour layout that cannot be measured")
-        for row in (0, 1):
-            for column in (0, 1):
-                level = black[pattern[row, column]]
-                image[row::2, column::2] = (image[row::2, column::2] - level) / (white - level)
+        return developed(image, black, white, flip)
+    if pattern is None or pattern.shape != (2, 2):
+        raise Unreadable("this RAW file has an unusual colour layout that cannot be measured")
+    image = image.astype(np.float32)
+    for row in (0, 1):
+        for column in (0, 1):
+            level = black[pattern[row, column]]
+            image[row::2, column::2] = (image[row::2, column::2] - level) / (white - level)
     if flip == 3:
         rows, columns = image.shape
         image = image[::-1, ::-1]
@@ -71,7 +101,7 @@ def mosaic(image, pattern, black, white, flip):
     return image[: image.shape[0] // 2 * 2, : image.shape[1] // 2 * 2]
 
 
-def load(path):
+def load(path: Path) -> Floats:
     """The photo in a RAW file."""
     import rawpy
 
@@ -84,7 +114,7 @@ def load(path):
             if image.ndim == 3:
                 # Developed photos can be stored much darker than they are: BaselineExposure (DNG tag 50730)
                 # says by how many stops. iPhones store them 7 times darker.
-                white /= 2 ** max(float(tags.get(50730) or 0), 0)
+                white /= 2 ** max(number(tags.get(50730)), 0)
             frame = mosaic(image, raw.raw_pattern, black, white, raw.sizes.flip)
     except rawpy.LibRawError as problem:
         raise Unreadable(f"cannot read {Path(path).name}: {problem}") from None

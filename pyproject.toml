@@ -42,7 +42,7 @@ show-fixes = true
 docstring-code-format = true
 
 [tool.ruff.lint]
-select = ["E", "F", "W", "I", "UP", "B", "SIM", "PTH", "C4", "FURB", "RUF", "C901"]
+select = ["E", "F", "W", "I", "UP", "B", "SIM", "PTH", "C4", "FURB", "RUF", "C901", "ANN"]
 fixable = ["ALL"]
 
 [tool.ruff.lint.mccabe]
@@ -50,6 +50,10 @@ max-complexity = 10
 
 [tool.ty.src]
 exclude = ["cdb"]
+
+[tool.ty.rules]
+# Also the rules that are off by default. Ruff's ANN rules require the annotations.
+all = "error"
 
 [tool.ty.terminal]
 error-on-warning = true

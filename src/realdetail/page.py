@@ -6,13 +6,15 @@ import io
 import numpy as np
 
 from realdetail import chart
+from realdetail.raw import colours_of, green_of
+from realdetail.shapes import Floats, View
 
 PIECE = (-125, -62, 70, 46)  # mm from the middle of the sheet: left, top, width, height
 DOTS = 6  # of the pictures on the page, for each mm
 FINE = 6  # most pixels for each mm of the sheet that can be zoomed
 
 
-def jpeg(light):
+def jpeg(light: Floats) -> str:
     """A picture for the page from light between 0 and 1."""
     from PIL import Image
 
@@ -25,16 +27,16 @@ def jpeg(light):
     return "data:image/jpeg;base64," + base64.b64encode(file.getvalue()).decode()
 
 
-def piece(raw, place, scale):
+def piece(raw: Floats, place: Floats, scale: float) -> str:
     """The same part of the sheet at `place` from any camera, at the same size and brightness."""
     left, top, width, height = PIECE
     x, y = round(place[0] + left * scale), round(place[1] + top * scale)
     part = (slice(max(y, 0), y + round(height * scale)), slice(max(x, 0), x + round(width * scale)))
-    image = getattr(raw, "colours", None)
+    image = colours_of(raw)
     if image is None:
         from realdetail.photos import filled_green
 
-        whole = getattr(raw, "green", None)
+        whole = green_of(raw)
         # Start on an even pixel, so that the colours of the mosaic keep their places.
         part = tuple(slice(side.start // 2 * 2, side.stop) for side in part)
         image = filled_green(np.asarray(raw[part])) if whole is None else np.asarray(whole[part])
@@ -43,7 +45,7 @@ def piece(raw, place, scale):
     return jpeg(image / np.percentile(image, 97, axis=(0, 1)) * 0.9)
 
 
-def picture(light, wide, tall):
+def picture(light: Floats, wide: int, tall: int) -> str:
     from PIL import Image
 
     light = np.clip(light, 0, 1)
@@ -56,14 +58,14 @@ def picture(light, wide, tall):
     return "data:image/webp;base64," + base64.b64encode(file.getvalue()).decode()
 
 
-def view(raw, place, scale):
+def view(raw: Floats, place: Floats, scale: float) -> View:
     """The whole photo, small, and the middle sheet in full detail, with their places in mm."""
     height, width = raw.shape
-    image = getattr(raw, "colours", None)
+    image = colours_of(raw)
     if image is None:
         from realdetail.photos import filled_green
 
-        whole = getattr(raw, "green", None)
+        whole = green_of(raw)
         image = filled_green(np.asarray(raw)) if whole is None else np.asarray(whole)
         image = image / np.percentile(image[::9, ::9], 97) * 0.6
     x, y = place
