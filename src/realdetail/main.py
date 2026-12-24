@@ -44,7 +44,9 @@ def main(arguments: list[str] | None = None) -> int:
     cmp.add_argument("--distance", type=float, default=2210, help="mm from the lens to the wall when not in setup.json")
     cmp.add_argument("--paper", choices=chart.PAPERS, default="a4", help="size of the printed sheets")
     cmp.add_argument("--tolerance", type=float, default=0.08, help="relative zoom tolerance when pairing steps")
-    cmp.add_argument("--only", choices=("all", "setup", "quality"), default="all", help="sections to include")
+    cmp.add_argument(
+        "--only", choices=("all", "setup", "quality", "changes"), default="all", help="sections to include"
+    )
     cmp.add_argument("--format", dest="output_format", choices=("markdown", "json", "csv"), default="markdown")
     _add_calibrate_parser(commands)
     _add_profiles_parser(commands)

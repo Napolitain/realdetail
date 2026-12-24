@@ -30,6 +30,7 @@ uv run realdetail shoot plan.toml        # take and check the photos of a test p
 uv run realdetail measure FOLDER         # measure photos, write FOLDER/report.html and setup.md
 uv run realdetail setup FOLDER           # only setup.md: light, distance, angles and doubts
 uv run realdetail site FOLDER site       # the public website, without private data
+uv run realdetail compare OLD NEW --only changes   # what is new or different since an earlier copy
 ```
 
 1. Print one of the sharpness charts and hang the five sheets as its first page shows.
@@ -171,7 +172,6 @@ Keep the printed sheets, mark the place of the tripod, use the same lamps, and b
 daylight. Do not put a step right where a phone changes its processing, such as 1.5x on the
 Samsung S26 Ultra: test on both sides of it.
 
-## Limits
 ## Remembered values
 
 Measuring a large test takes many minutes, so `measure` keeps the values of each photo in `.measured`
@@ -180,6 +180,7 @@ and the versions of Python and the libraries. Which code counts is read from the
 that somebody has to keep. About 1 in 100 remembered values is measured again in each run, and if one
 differs, everything stops. Deleting `.measured` is safe: it holds nothing else.
 
+## Limits
 
 - Print quality counts: use a laser printer or the best setting.
 - Finished photos (JPEG, HEIF) have unknown contrast curves, so their edge sharpness is less
@@ -241,9 +242,9 @@ src/realdetail/light.py      lux from exposure, and groups of similar light
 src/realdetail/fair.py       which photos count, by angle and distance
 src/realdetail/sessions.py   when a camera was moved
 src/realdetail/conditions.py the setup of a whole test, and what may have been wrong
-src/realdetail/cameras.py    groups photos and writes the report
 src/realdetail/remember.py   keeps measured values, until anything that decides them changes
 src/realdetail/changes.py    what differs between two measurements of one test
+src/realdetail/cameras.py    groups photos and writes the report
 src/realdetail/page.html     the page, one file without other libraries
 src/realdetail/site.py       the public website
 ```

@@ -209,3 +209,39 @@ def test_stale_cache_pickle_is_skipped(tmp_path: Path) -> None:
     cache_dir.mkdir(parents=True, exist_ok=True)
     (cache_dir / "setup-bad").write_bytes(b"not a valid pickle")
     assert compare.load_side(folder, compare.Query()).steps == []
+
+
+def test_a_whole_test_is_compared_camera_by_camera(tmp_path: Path) -> None:
+    old = [
+        {"camera": "sony", "series": "jpeg", "focal": "85", "Real detail up to": "2000"},
+        {"camera": "vivo", "series": "raw", "focal": "85", "Real detail up to": "1000"},
+    ]
+    more = [
+        {"camera": "vivo", "series": "jpeg", "focal": "85", "Real detail up to": "1500"},
+        {"camera": "canon", "series": "jpeg", "focal": "85", "Real detail up to": "800"},
+    ]
+    _write_quality(tmp_path / "before", old)
+    _write_quality(tmp_path / "after", [old[0], {**old[1], "Real detail up to": "1100"}, *more])
+    text = compare.run([tmp_path / "before", tmp_path / "after"], [], "", "", 2210, "a4", 0.08, "quality", "markdown")
+    assert "| sony jpeg | 85 → 85 | 2000 → 2000 |" in text
+    assert "| vivo raw | 85 → 85 | 1000 → 1100 |" in text
+    assert "| canon jpeg | — → 85 | — → 800 |" in text
+
+
+def test_only_changes_are_listed(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    row = {"camera": "sony", "series": "jpeg", "focal": "85", "Real detail up to": "2000"}
+    _write_quality(tmp_path / "before", [row, row, {**row, "focal": "35"}, {**row, "camera": "old"}])
+    _write_quality(
+        tmp_path / "after",
+        [row, {**row, "Real detail up to": "1900"}, {**row, "focal": "35"}, {**row, "camera": "new"}],
+    )
+    both = [str(tmp_path / "before"), str(tmp_path / "after")]
+    assert main(["compare", *both, "--only", "changes"]) == 0
+    text = capsys.readouterr().out
+    assert "- Same: 2 of 4 rows" in text
+    assert "- New: 1\n  - new jpeg 85 mm: real detail 2000" in text
+    assert "- Gone: 1\n  - old jpeg 85 mm" in text
+    assert "- Changed: 1\n  - sony jpeg 85 mm #2: Real detail up to: 2000 → 1900" in text
+    for wrong in ([*both, "--camera", "sony"], [both[0]], [both[0], str(tmp_path)]):
+        with pytest.raises(SystemExit):
+            main(["compare", *wrong, "--only", "changes"])

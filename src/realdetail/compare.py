@@ -6,18 +6,19 @@ import csv
 import json
 import pickle
 from collections import defaultdict
+from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from statistics import median
 from typing import Literal
 
-from realdetail import chart, conditions, photos, stance
+from realdetail import changes, chart, conditions, photos, stance
 from realdetail.cameras import DIAGONAL
 from realdetail.conditions import lux as calc_lux
 from realdetail.stance import Seen
 
 OutputFormat = Literal["markdown", "json", "csv"]
-Section = Literal["all", "setup", "quality"]
+Section = Literal["all", "setup", "quality", "changes"]
 
 QUALITY_COLUMNS: tuple[tuple[str, str], ...] = (
     ("Real detail up to", "Real detail"),
@@ -334,6 +335,30 @@ def _default_label(path: Path, query: Query) -> str:
     return " / ".join(bits)
 
 
+def _comparable[T](left: Sequence[T], right: Sequence[T], one: T, about: Callable[[T], Sequence[str]]) -> list[T]:
+    """The rows of `left` that may be compared with `one`, a row of `right`.
+
+    Two tests with the same cameras are compared camera by camera, and a series or kind that both have only
+    with itself. If they have no camera in common, comparing different cameras is the purpose.
+    """
+    if not {about(row)[0] for row in left} & {about(row)[0] for row in right}:
+        return list(left)
+    found: list[T] = [row for row in left if about(row)[0] == about(one)[0]]
+    others = [row for row in right if about(row)[0] == about(one)[0]]
+    for at in range(1, len(about(one))):
+        if {about(row)[at] for row in found} & {about(row)[at] for row in others}:
+            found = [row for row in found if about(row)[at] == about(one)[at]]
+    return found
+
+
+def _about_step(step: StepMetrics) -> Sequence[str]:
+    return step.camera, step.series
+
+
+def _about_row(row: dict[str, str]) -> Sequence[str]:
+    return [row.get(name, "") for name in ("camera", "lens", "kind", "series", "megapixels")]
+
+
 def _pair_steps(
     left: list[StepMetrics],
     right: list[StepMetrics],
@@ -343,8 +368,8 @@ def _pair_steps(
     pairs: list[tuple[StepMetrics | None, StepMetrics]] = []
     for r_step in right:
         best: StepMetrics | None = None
-        if left:
-            candidate = min(left, key=lambda l_step: abs(l_step.zoom - r_step.zoom))
+        if some := _comparable(left, right, r_step, _about_step):
+            candidate = min(some, key=lambda l_step: abs(l_step.zoom - r_step.zoom))
             if r_step.zoom > 0 and abs(candidate.zoom - r_step.zoom) / r_step.zoom <= tolerance:
                 best = candidate
         pairs.append((best, r_step))
@@ -361,8 +386,9 @@ def _pair_quality(
     for r_row in right:
         r_focal = _float_or_none(r_row.get("focal"))
         best: dict[str, str] | None = None
-        if left and r_focal is not None and r_focal > 0:
-            candidate = min(left, key=lambda row: abs((_float_or_none(row.get("focal")) or 0.0) - r_focal))
+        some = _comparable(left, right, r_row, _about_row)
+        if some and r_focal is not None and r_focal > 0:
+            candidate = min(some, key=lambda row: abs((_float_or_none(row.get("focal")) or 0.0) - r_focal))
             c_focal = _float_or_none(candidate.get("focal")) or 0.0
             if abs(c_focal - r_focal) / r_focal <= tolerance:
                 best = candidate
@@ -525,20 +551,24 @@ def _fmt_quality(value: str | None) -> str:
     return f"{parsed:.0f}" if abs(parsed) >= 100 else f"{parsed:.2f}"
 
 
+def _name(row: dict[str, str]) -> str:
+    return f"{row.get('camera', '')} {row.get('series', '')}".strip()
+
+
 def _render_quality_markdown(left: SideData | None, right: SideData, tolerance: float) -> list[str]:
     if not right.quality and (left is None or not left.quality):
         return ["### Quality", "", "No `all-values.csv` found; run `realdetail measure` to include quality metrics."]
     columns = _active_quality_columns(left, right)
     if not columns:
         return ["### Quality", "", "No populated quality metrics matched the filter."]
-    header = "| Focal (mm) | " + " | ".join(label for _, label in columns) + " |"
-    align = "|---:|" + "|".join("---:" for _ in columns) + "|"
+    header = "| Camera | Focal (mm) | " + " | ".join(label for _, label in columns) + " |"
+    align = "|---|---:|" + "|".join("---:" for _ in columns) + "|"
     lines = ["### Quality — Step-by-step", "", header, align]
     if left is None:
         for row in right.quality:
             focal = _fmt(_float_or_none(row.get("focal")), ".0f")
             vals = " | ".join(_fmt_quality(row.get(key)) for key, _ in columns)
-            lines.append(f"| {focal} | {vals} |")
+            lines.append(f"| {_name(row)} | {focal} | {vals} |")
         return lines
     for r_l, r_r in _pair_quality(left.quality, right.quality, tolerance):
         f_l = _fmt(_float_or_none(r_l.get("focal")) if r_l is not None else None, ".0f")
@@ -547,7 +577,7 @@ def _render_quality_markdown(left: SideData | None, right: SideData, tolerance: 
             f"{_fmt_quality(r_l.get(key) if r_l is not None else None)} → {_fmt_quality(r_r.get(key))}"
             for key, _ in columns
         )
-        lines.append(f"| {f_l} → {f_r} | {vals} |")
+        lines.append(f"| {_name(r_r)} | {f_l} → {f_r} | {vals} |")
     return lines
 
 
@@ -655,6 +685,10 @@ def run(
     output_format: OutputFormat,
 ) -> str:
     """Loads one or two sides and formats the resulting report."""
+    if only == "changes":
+        if len(paths) != 2 or cameras or series or zoom or output_format != "markdown":
+            raise ValueError("--only changes needs two measured folders, and no filter or other format")
+        return changes.document(*paths)
     zoom_min, zoom_max = parse_zoom_range(zoom)
     if len(paths) == 1 and len(cameras) == 2:
         q_left = Query(cameras[0], series, zoom_min, zoom_max, distance, paper, tolerance, only)

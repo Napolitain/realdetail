@@ -25,6 +25,9 @@ Uses `uv run realdetail compare` to inspect one session/photo or compare two ses
    # Check a single session or photo
    uv run realdetail compare <PATH> [--camera <CAMERA>] [--zoom 14:85]
 
+   # What is the same, new, gone and changed between two measurements of one whole test
+   uv run realdetail compare <BEFORE> <AFTER> --only changes
+
    # Narrow output or switch format
    uv run realdetail compare ... --only setup|quality --format markdown|json|csv
    ```
