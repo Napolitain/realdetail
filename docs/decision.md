@@ -16,7 +16,7 @@ and are the owner's to correct.
 
 | Date | What | Why | Confidence |
 |---|---|---|---|
-| 2026-12-24 | Keep the shutter time and let ISO rise at smaller apertures. No test with a fixed ISO. | f/5.6 may be sharper, but it costs light. It is honest that the result shows both. | Low: "for now, I may change later" |
+| 2026-12-24 | Keep the shutter time and let ISO rise at smaller apertures. No test with a fixed ISO. | The lab controls light, distance and scene, but results must not hold only in the lab: outside and without a tripod, a camera should perform reasonably similarly. An f/2.8 lens captures more light, which allows a shorter shutter time or a lower ISO, so it is not necessarily worse than f/5.6. | Medium to high |
 | 2026-12-24 | A rough estimate of the light is enough, such as 80 lux for anything from 50 to 125. | 5, 100 and 1,000 lux are different tests. 50 and 125 are nearly the same one. | High |
 | 2026-12-24 | Take photos from a test plan file: checked at once, repeated if bad, and resumable. | Results have to be reproducible. The same phone gave different values in two sessions. | Medium: not used with a real camera yet |
 | 2026-12-24 | Offer charts for A4, US Letter and A3, and grey steps. | Reason not given. A3 suits ultra-wide lenses, whose photos show A4 sheets too small. | Medium |
