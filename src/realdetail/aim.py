@@ -15,12 +15,13 @@ import numpy as np
 
 from realdetail import chart, faults, photos, sharpness
 from realdetail.cameras import DIAGONAL
-from realdetail.check import ROLLED, Spot
-from realdetail.conditions import ANGLED, CLIPPED
+from realdetail.check import ROLLED, Spot, leeway
+from realdetail.conditions import CLIPPED
 from realdetail.shapes import Floats
 
 AWAY = 0.04  # of the distance
 POINTED = 0.8  # degrees that the camera may point beside the disc
+STRICTER = 0.8  # than the check that comes next, so that this one never stops what was just put right
 SHADE = 0.5  # stops between two quarters of the middle sheet
 UNLIKELY = 0.4  # further off in size than this, something else was taken for the sheet
 TRIES = 60  # photos before giving up
@@ -134,11 +135,10 @@ def move(found: Analysis, distance: float, zoom: float) -> Move | None:
     off = far(found, distance, zoom) - distance
     if abs(off) > AWAY * distance:
         return Move("closer" if off > 0 else "back", abs(off) / 10)
-    for angle, place, over, under in (
-        (spot.sideways, spot.right, "left", "right"),
-        (spot.upright, spot.below, "raise", "lower"),
-    ):
-        if angle is not None and place is not None and abs(angle) > ANGLED:
+    # Also if the phone is parallel to the wall: turning it to the disc would only hide that it stands aside.
+    limit = STRICTER * leeway(spot, distance)
+    for place, over, under in ((spot.right, "left", "right"), (spot.below, "raise", "lower")):
+        if place is not None and abs(place) > limit:
             return Move(over if place > 0 else under, abs(place) / 10)
     up, side = (float(np.degrees(np.arctan2(value, distance))) for value in (-here.y, here.x))
     for value, over, under, most in (

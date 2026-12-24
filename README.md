@@ -88,7 +88,7 @@ Use RAW and HEIF together if the camera can, with 10 bits if it has them, and:
 **First: one photo to check the setup.** At the longest zoom, the harness takes one photo, says
 the distance, angle and light, and deletes it again on the camera and here. It stops if the camera
 is over 5 cm beside, above or below the disc, even if it is parallel to the wall (and says how
-many cm to move), points over 0.8 degrees beside the disc (and says how to turn it), is rolled by
+many cm to move), points over 1 degree beside the disc (and says how to turn it), is rolled by
 over 2 degrees, over 8% too near or far, at the wrong zoom, or if the light is 4 times more or
 less than `lux` in the plan. `--anyway` goes on. Later sessions are also compared with the first
 check, which is far more exact: 1% in distance, 1 degree, and 15% in light. At a long zoom only

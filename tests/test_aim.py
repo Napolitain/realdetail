@@ -50,6 +50,11 @@ def found(x: float = 0.0, y: float = 0.0, shade: float = 0.0, **changes: float |
         (found(x=-116.0), "pan left", 3),
         (found(paper=0.97), "bright", 0),
         (found(shade=1.0), "shade", 0),
+        # Parallel to the wall, but aside.
+        (found(x=100.0, sideways=0.0, right=-100.0), "right", 10),
+        (found(y=200.0, upright=0.0, below=-200.0), "lower", 20),
+        # In the right place, but looking elsewhere.
+        (found(y=-232.0, upright=6.0), "tilt up", 6),
         # The tripod comes before the phone, and the distance before all.
         (found(x=116.0, sideways=4.0, right=120.0, distance=1940.0), "back", 27),
         (found(x=116.0, sideways=4.0, right=120.0), "left", 12),

@@ -143,6 +143,8 @@ def grouped(results: list[Item], distance: float) -> dict[Key, list[Item]]:
 
 NOT_MEASURING = (
     "__init__.py",
+    "aim.py",
+    "burst.py",
     "cameras.py",
     "check.py",
     "conditions.py",

@@ -15,7 +15,7 @@ from realdetail.conditions import AWAY, CLIPPED, DRIFT
 from realdetail.stance import Seen
 
 BESIDE = 50  # mm that the camera may stand beside the disc, or above or below it
-POINTED = 0.8  # degrees that it may point beside the disc
+POINTED = 1.0  # degrees that it may point beside the disc
 ROLLED = 2.0  # degrees: from here on, the slanted edges of the chart can come out straight
 ZOOMED = 0.12  # how far the focal length in a file may be from the plan, to trust it for the distance
 FACTOR = 3  # between lux from exposure and the truth: one lamp gave 24 to 261 with the lenses of five cameras
@@ -88,6 +88,11 @@ def announced(here: Spot, distance: float, zoom: float) -> list[str]:
     return lines
 
 
+def leeway(here: Spot, distance: float) -> float:
+    """How many mm a camera may stand beside the disc. Its place is not known better than its angle."""
+    return max(BESIDE, distance * math.tan(math.radians(here.unsure or 0)))
+
+
 def move(here: Spot, distance: float) -> str:
     """How to put the camera straight in front of the disc, or nothing if it is.
 
@@ -95,8 +100,7 @@ def move(here: Spot, distance: float) -> str:
     """
     if here.right is None or here.below is None or here.sideways is None or here.upright is None:
         return ""
-    # The angle is not known better than this, so neither is the place.
-    limit = max(BESIDE, distance * math.tan(math.radians(here.unsure or 0)))
+    limit = leeway(here, distance)
     sides = ((here.right, "left", "right"), (here.below, "up", "down"))
     ways = [f"{abs(off) / 10:.0f} cm {back if off > 0 else on}" for off, back, on in sides if abs(off) > limit]
     if ways:
