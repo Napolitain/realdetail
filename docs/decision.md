@@ -65,5 +65,6 @@ and are the owner's to correct.
 
 | Date | What | Replaced by | Why |
 |---|---|---|---|
+| 2026-12-24 | 0.7 s between photos, then 1.5 s and 3 s if the phone skips its processing. | 1.5 s, then waiting until each is saved, the same day | To avoid burst mode without being too slow. |
 | 2026-12-24 | Host the site on Cloudflare Pages. | A Cloudflare Worker, the same day | Workers get the new features, and one was already in use. |
 | 2026-12-23 | Replace a photo only if the new one is better, and take few photos. | Several photos and their median, on 2026-12-24 | See the new decision. |
