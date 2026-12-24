@@ -5,7 +5,7 @@ description: Runs lab-style camera tests from photos of a printed chart and buil
 
 # realdetail
 
-`uv run realdetail charts|shoot|measure|site`; the README describes the steps and the folders.
+`uv run realdetail charts|shoot|measure|setup|site`; the README describes the steps and the folders.
 
 ## Taking photos
 
@@ -25,6 +25,8 @@ description: Runs lab-style camera tests from photos of a printed chart and buil
   flash off, no filters. Write it in the plan as `files` and `bits`, so that it is checked.
 - `shoot` removes its own photos from a phone at the end, after checking the copies. Never
   delete photos in another way, and do not edit `copied-from-phone.jsonl`.
+- After a test, read `setup.md` (`measure` writes it, `setup` alone is quicker), tell the person
+  what may have been wrong, and use its table to repeat a test.
 - Take RAW, which shows lens and sensor, and HEIF or JPEG, which shows everything the
   camera does. Say so if one is left out.
 - Keep distance and light equal. Repeat some steps of an earlier session: if they differ by
@@ -45,7 +47,7 @@ description: Runs lab-style camera tests from photos of a printed chart and buil
 - `+` is the most that the pixels can hold. `(?)` is uncertain.
 - Say which values are estimated or cropped. Differences of a few percent can be chance.
 - Ultra-wide photos on the A4 chart give only real detail, because the squares are small.
-- Lux is typed into `light.json`. Estimated from exposure it is only right
+- Lux is typed into `light.json`. Estimated from exposure, as in `setup.md`, it is only right
   within a factor of about two.
 
 ## Publishing

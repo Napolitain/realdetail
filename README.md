@@ -25,7 +25,8 @@ Needs [uv](https://docs.astral.sh/uv/).
 uv sync
 uv run realdetail charts charts          # PDF files to print
 uv run realdetail shoot plan.toml        # take and check the photos of a test plan
-uv run realdetail measure FOLDER         # measure photos, write FOLDER/report.html
+uv run realdetail measure FOLDER         # measure photos, write FOLDER/report.html and setup.md
+uv run realdetail setup FOLDER           # only setup.md: light, distance, angles and doubts
 uv run realdetail site FOLDER site       # the public website, without private data
 ```
 
@@ -98,6 +99,10 @@ this holds, and otherwise stays, with the reason:
 
 `keep = true` in the plan leaves the photos where they are.
 
+**Later: what was the setup?** `setup.md` works it out from the photos alone, also for old tests:
+lux, distance, where each camera stood and how it was turned, its exposure and file formats, a
+table to repeat it, and what may have been wrong. It also says how far to trust each value.
+
 Keep the printed sheets, mark the place of the tripod, use the same lamps, and block
 daylight. Do not put a step right where a phone changes its processing, such as 1.5x on the
 Samsung S26 Ultra: test on both sides of it.
@@ -157,6 +162,8 @@ src/realdetail/photos.py     all values of one photo
 src/realdetail/session.py    test plans: taking and checking photos
 src/realdetail/settings.py   whether a camera saves what the plan asks for
 src/realdetail/teardown.py   removing safely copied photos from a phone
+src/realdetail/stance.py     how one photo was taken: position, angle, light
+src/realdetail/conditions.py the setup of a whole test, and what may have been wrong
 src/realdetail/cameras.py    groups photos and writes the report
 src/realdetail/page.html     the page, one file without other libraries
 src/realdetail/site.py       the public website

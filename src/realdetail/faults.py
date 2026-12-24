@@ -1,5 +1,7 @@
 """Bending, dark corners and colour fringes, from the five sheets of the chart."""
 
+from typing import NamedTuple
+
 import numpy as np
 from scipy import ndimage, optimize
 
@@ -52,9 +54,29 @@ def level(sides: Point) -> float:
     return float(np.sqrt(sides[0] * sides[1]))
 
 
+class Fit(NamedTuple):
+    """How the wall lies in a photo: eight numbers of the perspective from the photo, in half
+    photo widths from its middle, to the wall in m; the bending; and how unsure all nine are."""
+
+    view: Floats
+    bend: float
+    unsure: Floats  # covariance
+
+
 def distortion(raw: Floats, found: Found) -> Bend | None:
     """How much further in a corner of the photo lies than without bending, in %, and how
-    sure that is. Negative: lines bend outwards (barrel).
+    sure that is. Negative: lines bend outwards (barrel)."""
+    fit = perspective(raw, found)
+    if fit is None:
+        return None
+    height, width = raw.shape
+    edge = 1 + (height / width) ** 2
+    spread = float(np.sqrt(fit.unsure[8, 8]))
+    return {"percent": 100 * (1 / (1 + fit.bend * edge) - 1), "unsure": 100 * spread * edge}
+
+
+def perspective(raw: Floats, found: Found) -> Fit | None:
+    """Fits perspective and bending to the shapes of the five sheets.
 
     The three shapes on one sheet are exactly 95 mm apart, but sheets are hung by hand, so
     each may be a little moved and turned.
@@ -92,10 +114,7 @@ def distortion(raw: Floats, found: Found) -> Bend | None:
     begin = np.zeros(24)
     begin[0] = begin[4] = width / 2 / scale / 1000
     best = optimize.least_squares(differences, begin, x_scale="jac")
-    spread = float(np.sqrt(np.linalg.pinv(best.jac.T @ best.jac)[8, 8]))
-    edge = 1 + (height / width) ** 2
-    bend = float(best.x[8])
-    return {"percent": 100 * (1 / (1 + bend * edge) - 1), "unsure": 100 * spread * edge}
+    return Fit(best.x[:8], float(best.x[8]), np.linalg.pinv(best.jac.T @ best.jac)[:9, :9])
 
 
 def paper(raw: Floats, place: Floats, scale: float) -> Floats:

@@ -3,7 +3,7 @@
 import argparse
 from pathlib import Path
 
-from realdetail import cameras, chart, session, site
+from realdetail import cameras, chart, conditions, session, site
 
 
 def main(arguments: list[str] | None = None) -> int:
@@ -16,6 +16,10 @@ def main(arguments: list[str] | None = None) -> int:
     folder.add_argument("folder", type=Path)
     folder.add_argument("--distance", type=float, default=2210, help="mm from the lens to the wall")
     folder.add_argument("--paper", choices=chart.PAPERS, default="a4", help="size of the printed sheets")
+    past = commands.add_parser("setup", help="work out light, distance and angles of a test from its photos")
+    past.add_argument("folder", type=Path)
+    past.add_argument("--distance", type=float, default=2210, help="mm from the lens to the wall")
+    past.add_argument("--paper", choices=chart.PAPERS, default="a4", help="size of the printed sheets")
     web = commands.add_parser("site", help="build the public website of a measured folder, without private data")
     web.add_argument("folder", type=Path)
     web.add_argument("out", type=Path)
@@ -35,8 +39,22 @@ def main(arguments: list[str] | None = None) -> int:
         except session.Problem as problem:
             print(f"stopped: {problem}")
             return 1
+    elif options.command == "setup":
+        return setup(options.folder.expanduser(), options.distance, options.paper)
     else:
         # The program counts in mm of the A4 chart.
         distance = options.distance / chart.PAPERS[options.paper].size
         print(cameras.report(options.folder.expanduser(), distance))
+        return setup(options.folder.expanduser(), options.distance, options.paper)
+    return 0
+
+
+def setup(folder: Path, distance: float, paper: str) -> int:
+    """Writes how a test was set up, and prints what may have been wrong."""
+    found = conditions.write(folder, distance, paper)
+    if found is None:
+        print("no photo shows the chart, so nothing is known about the setup")
+        return 1
+    print(f"Wrote {folder / 'setup.md'}. What may have been wrong:")
+    print("\n".join(f"- {why}" for why in found.doubts) or "- nothing was noticed")
     return 0
