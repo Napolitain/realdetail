@@ -20,6 +20,18 @@ def test_sheets_fit_on_the_board_without_overlap() -> None:
         assert abs(one[0] - two[0]) >= chart.SHEET[0] or abs(one[1] - two[1]) >= chart.SHEET[1]
 
 
+def test_instructions_give_both_places_of_every_sheet() -> None:
+    places = chart.board_places()
+    assert [name for name, _, _ in places] == [*chart.NAMES, "grey steps", "blank", "blank", "blank"]
+    assert places[0][1:] == ((165, 120), (16.5, 15))
+    assert places[3][1:] == ((1315, 730), (1166.5, 625))
+    for _, middle, edge in places:
+        assert (middle[0] - edge[0], middle[1] - edge[1]) == (chart.SHEET[0] / 2, chart.SHEET[1] / 2)
+    # The same strip of board stays free on all sides.
+    assert chart.BOARD[0] - places[3][2][0] - chart.SHEET[0] == places[0][2][0]
+    assert chart.BOARD[1] - places[3][2][1] - chart.SHEET[1] == places[0][2][1]
+
+
 def test_noise_is_measured_on_the_blank_sheets() -> None:
     # Two pixels for each mm; the places are in photo pixels, the slices in those of one colour.
     for rows, columns in quality.walls((2000, 3000), (1500, 1000), 2):

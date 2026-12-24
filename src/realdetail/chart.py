@@ -87,37 +87,95 @@ def draw_shapes(page: NDArray[np.uint8], dots_per_mm: float) -> None:
         part[size < inner] = 0
 
 
+def board_places() -> list[tuple[str, Point, Point]]:
+    """Name, middle, and top left corner of each sheet, in mm from the left and top border of the board."""
+    outer = [(x * BOARD_SPAN[0] / 2, y * BOARD_SPAN[1] / 2) for x, y in ((-1, -1), (1, -1), (-1, 1), (1, 1))]
+    sheets = [*zip(NAMES, [*outer, (0, 0)], strict=True), ("grey steps", GREYS), *(("blank", at) for at in BLANKS)]
+    places = []
+    for name, (across, below) in sheets:
+        x, y = across + BOARD[0] / 2, below + BOARD[1] / 2
+        places.append((name, (x, y), (x - SHEET[0] / 2, y - SHEET[1] / 2)))
+    return places
+
+
 def board_instructions() -> Image.Image:
     """A page showing how to fill the board. Places are measured from its left and top border."""
     page = Image.new("L", (3508, 2480), 255)
     draw = ImageDraw.Draw(page)
-    draw.text((200, 100), "Outdoor board, 148 x 85 cm", fill=0, font_size=110)
+    draw.text((200, 90), "Outdoor board, 148 x 85 cm", fill=0, font_size=110)
+    aside, above = board_places()[0][2]
     text = (
         "1. Print pages 2 to 7 at 100% (actual size), on matte white A4 paper, landscape. Add 3 blank sheets.\n"
         f"    Check: each black disc must be {2 * DISC} mm wide. Sheets of the A4 wall chart are the same.\n"
-        "2. Mark the middle of every sheet on the board: cm from the LEFT border, then cm from the TOP border.\n"
-        "3. Tape all sides of each sheet flat, with matte tape. Stiffen the back, so that the board cannot bend.\n"
+        "2. Mark the place of every sheet. All numbers are cm from the LEFT border | cm from the TOP border "
+        "of the board.\n"
+        "    EDGE: to the left and top edge of the paper. MIDDLE: to the middle of the paper. "
+        "Both give the same place.\n"
+        f"3. Check the corner sheets: {aside / 10:.2f} cm of board stays free at the side, "
+        f"and {above / 10:.2f} cm above or below.\n"
         f"4. Check between the CENTRES of the black discs: {BOARD_SPAN[0] / 10:.1f} cm sideways, "
         f"{BOARD_SPAN[1] / 10:.1f} cm up and down.\n"
-        "5. Outdoors: the whole board in sun or the whole board in shade. No shadow edge, no shine on the black.\n"
-        "6. White paper must not be overexposed: start at -1 EV and look at the histogram."
+        "5. Tape all sides of each sheet flat, with matte tape. Stiffen the back, so that the board cannot bend.\n"
+        "6. Outdoors: the whole board in sun or the whole board in shade. No shadow edge, no shine on the black.\n"
+        "7. White paper must not be overexposed: start at -1 EV and look at the histogram."
     )
-    draw.multiline_text((200, 260), text, fill=0, font_size=56, spacing=24)
-    scale = 1.75
-    left, top = 1754 - BOARD[0] / 2 * scale, 1640 - BOARD[1] / 2 * scale
+    draw.multiline_text((200, 250), text, fill=0, font_size=52, spacing=20)
+    draw_board(draw, (1130, 1040), 1.5)
+    draw_corner(draw, (270, 1240), 2.3)
+    return page
+
+
+def draw_board(draw: ImageDraw.ImageDraw, corner: Point, scale: float) -> None:
+    """The whole board, with both places of every sheet."""
+    left, top = corner
     draw.rectangle((left, top, left + BOARD[0] * scale, top + BOARD[1] * scale), fill=190, outline=0, width=5)
-    outer = [(x * BOARD_SPAN[0] / 2, y * BOARD_SPAN[1] / 2) for x, y in ((-1, -1), (1, -1), (-1, 1), (1, 1))]
-    places = [*zip(NAMES, [*outer, (0, 0)], strict=True), ("grey steps", GREYS), *(("blank", at) for at in BLANKS)]
-    for name, (across, below) in places:
-        x, y = 1754 + across * scale, 1640 + below * scale
+    for name, middle, edge in board_places():
+        x, y = left + middle[0] * scale, top + middle[1] * scale
         w, h, r = SHEET[0] / 2 * scale, SHEET[1] / 2 * scale, DISC * scale
         draw.rectangle((x - w, y - h, x + w, y + h), fill=255, outline=0, width=4)
         if name in NAMES:
             draw.ellipse((x - r, y - r, x + r, y + r), fill=0)
-        draw.text((x, y - 125), name, fill=0, font_size=50, anchor="mm")
-        place = f"{(across + BOARD[0] / 2) / 10:.1f} | {(below + BOARD[1] / 2) / 10:.1f}"
-        draw.text((x, y + 110), place, fill=0, font_size=64, anchor="mm")
-    return page
+        draw.text((x, y - 100), name, fill=0, font_size=46, anchor="mm")
+        for down, title, place, digits in ((58, "edge", edge, 2), (114, "middle", middle, 1)):
+            draw.text((x - w + 20, y + down), title, fill=0, font_size=40, anchor="lm")
+            numbers = " | ".join(f"{side / 10:.{digits}f}" for side in place)
+            draw.text((x + w - 20, y + down), numbers, fill=0, font_size=46, anchor="rm")
+
+
+def draw_corner(draw: ImageDraw.ImageDraw, corner: Point, scale: float) -> None:
+    """The top left sheet, larger, with arrows that show what the numbers mean."""
+    left, top = corner
+    _, middle, edge = board_places()[0]
+    x, y = left + middle[0] * scale, top + middle[1] * scale
+    paper_left, paper_top = left + edge[0] * scale, top + edge[1] * scale
+    right, low = paper_left + SHEET[0] * scale, paper_top + SHEET[1] * scale
+    draw.text((left, top - 170), "Example: top left sheet", fill=0, font_size=52)
+    draw.rectangle((left, top, right + 40, low + 60), fill=190)
+    draw.line((left, low + 60, left, top, right + 40, top), fill=0, width=6)
+    draw.rectangle((paper_left, paper_top, right, low), fill=255, outline=0, width=4)
+    r = DISC * scale
+    draw.ellipse((x - r, y - r, x + r, y + r), outline=0, width=4)
+    arrow(draw, (left, y), (x, y))
+    arrow(draw, (x, top), (x, y))
+    draw.text((paper_left + 25, y + 20), f"middle\n{middle[0] / 10:.1f} cm", fill=0, font_size=46)
+    draw.text((x + 25, paper_top + 45), f"middle\n{middle[1] / 10:.1f} cm", fill=0, font_size=46)
+    # The gaps are too narrow for text, so it stands outside the board.
+    low_gap, right_gap = low - 60, right - 90
+    arrow(draw, (left, low_gap), (paper_left, low_gap))
+    arrow(draw, (right_gap, top), (right_gap, paper_top))
+    draw.text((left - 15, low_gap), f"edge\n{edge[0] / 10:.2f}\ncm", fill=0, font_size=46, anchor="rm", align="right")
+    draw.text((right_gap, top - 15), f"edge {edge[1] / 10:.2f} cm", fill=0, font_size=46, anchor="mb")
+    draw.text((left, low + 85), "Grey is the board, white is the paper.", fill=0, font_size=40)
+
+
+def arrow(draw: ImageDraw.ImageDraw, start: Point, end: Point) -> None:
+    """A level or upright line with a head at both ends."""
+    draw.line((*start, *end), fill=0, width=4)
+    level = start[1] == end[1]
+    for (x, y), way in ((start, 1), (end, -1)):
+        for side in (-8, 8):
+            tip = (x + 13 * way, y + side) if level else (x + side, y + 13 * way)
+            draw.line((x, y, *tip), fill=0, width=4)
 
 
 def instructions(paper: str) -> Image.Image:

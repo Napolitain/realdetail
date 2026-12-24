@@ -52,8 +52,9 @@ others are alternatives. After changing `chart.py`, write them again with
 
 ### Outdoors
 
-The first page of [outdoor-board-a4.pdf](charts/outdoor-board-a4.pdf) gives the place of every sheet. `measure` recognizes
-the board from the shape of the chart. For results that compare with those of the wall chart:
+The first page of [outdoor-board-a4.pdf](charts/outdoor-board-a4.pdf) gives the place of every sheet,
+measured to its edge and to its middle. `measure` recognizes the board from the shape of the
+chart. For results that compare with those of the wall chart:
 
 - Use the same distance as for the wall chart, and fill `light.json` for the folder.
 - Put the whole board in sun or in shade, without a shadow edge or shine on the black.
