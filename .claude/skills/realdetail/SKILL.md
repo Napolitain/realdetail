@@ -9,6 +9,10 @@ description: Runs lab-style camera tests from photos of a printed chart and buil
 
 ## Taking photos
 
+- Take several photos of each step, so that the median means something: test plans take 5 in
+  each of 2 rounds. This is a guideline. One photo is still measured and shown, marked (?).
+- Do not keep only the sharpest photo. Set aside only faulty ones: blurred, wrong zoom, or
+  something in the way.
 - Prefer a test plan: copy `examples/plan.toml`, and run `shoot` with `--camera` for one
   camera at a time. Find the places to tap from a screenshot, and try each step once.
 - Start and end every session with the reference camera. If it reports a difference, fix the
