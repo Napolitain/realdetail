@@ -1,0 +1,19 @@
+name = "vivo X200 Ultra"
+folder = "vivo-x200-ultra"
+series = "jpeg-zoom-buttons"
+how = "phone"
+match_model = "V2454A"
+match_manufacturer = "vivo"
+app = "com.android.camera"
+distance = 2210
+paper = "a4"
+files = ["jpeg"]
+steps = [{ zoom = 230 }]
+
+[tolerances]
+distance = 0.04
+sideways = 1.0
+upright = 1.0
+roll = 2.0
+lux_ratio = 4.0
+position_mm = 50.0
