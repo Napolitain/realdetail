@@ -210,6 +210,7 @@ def row(key, items, grain):
         "shot": typical["shot"],
         "lux": typical["lux"],
         "view": typical["view"],
+        "hung": typical.get("hung"),
         "lines": typical["lines"],
         "curves": {name: np.median([one[name] for one in curves], axis=0).round(4).tolist() for name in names},
         "values": values,

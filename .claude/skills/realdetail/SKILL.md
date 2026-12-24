@@ -17,6 +17,9 @@ description: Runs lab-style camera tests from photos of a printed chart and buil
   camera does. Say so if one is left out.
 - Keep distance and light equal. Repeat some steps of an earlier session: if they differ by
   more than a few percent, find out whether setup or processing changed.
+- Outdoors, use the board of `outdoor-board-a4.pdf`: all in sun or all in shade, at the same
+  distance as indoors, and check that white paper is not clipped. Do not compare its corners
+  with those of the wall chart, which are further from the middle.
 - Between two real lenses a phone crops or combines photos. Take several zoom steps there,
   as processing can jump from one step to the next.
 - A Sony camera is used through `/cdb`, and its safety rules apply.

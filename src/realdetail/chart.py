@@ -2,6 +2,9 @@
 
 Five identical A4 sheets on a wall: one in the middle and four around it, with the
 centres of the outer discs 1200 mm apart sideways and 800 mm up and down.
+
+For outdoors the same five sheets hang closer together on a board of 148 x 85 cm. Blank
+sheets fill the gaps, because the board is brown and noise is measured on plain paper.
 """
 
 import math
@@ -14,6 +17,10 @@ from scipy import ndimage, signal
 
 SHEET = (297, 210)  # mm
 SPAN = (1200, 800)  # mm between disc centres
+BOARD = (1480, 850)  # mm, the cardboard for outdoors
+BOARD_SPAN = (1150, 610)  # mm between disc centres on it
+GREYS = (0, -305)  # mm from the middle of the board to the grey steps
+BLANKS = ((-312, 0), (312, 0), (0, 305))  # and to the blank sheets
 SQUARE, TILT, EDGE = 44, 5, 7  # mm and degrees: tilted squares, and how much to use beside an edge
 DISC, RING = 15, 25  # mm, radii of the black disc and the white ring around it
 FILLED = 0.76  # share of the photo's width that SPAN should take
@@ -77,6 +84,39 @@ def draw_shapes(page, dots_per_mm):
         part[size < inner] = 0
 
 
+def board_instructions() -> Image.Image:
+    """A page showing how to fill the board. Places are measured from its left and top border."""
+    page = Image.new("L", (3508, 2480), 255)
+    draw = ImageDraw.Draw(page)
+    draw.text((200, 100), "Outdoor board, 148 x 85 cm", fill=0, font_size=110)
+    text = (
+        "1. Print pages 2 to 7 at 100% (actual size), on matte white A4 paper, landscape. Add 3 blank sheets.\n"
+        f"    Check: each black disc must be {2 * DISC} mm wide. Sheets of the A4 wall chart are the same.\n"
+        "2. Mark the middle of every sheet on the board: cm from the LEFT border, then cm from the TOP border.\n"
+        "3. Tape all sides of each sheet flat, with matte tape. Stiffen the back, so that the board cannot bend.\n"
+        f"4. Check between the CENTRES of the black discs: {BOARD_SPAN[0] / 10:.1f} cm sideways, "
+        f"{BOARD_SPAN[1] / 10:.1f} cm up and down.\n"
+        "5. Outdoors: the whole board in sun or the whole board in shade. No shadow edge, no shine on the black.\n"
+        "6. White paper must not be overexposed: start at -1 EV and look at the histogram."
+    )
+    draw.multiline_text((200, 260), text, fill=0, font_size=56, spacing=24)
+    scale = 1.75
+    left, top = 1754 - BOARD[0] / 2 * scale, 1640 - BOARD[1] / 2 * scale
+    draw.rectangle((left, top, left + BOARD[0] * scale, top + BOARD[1] * scale), fill=190, outline=0, width=5)
+    outer = [(x * BOARD_SPAN[0] / 2, y * BOARD_SPAN[1] / 2) for x, y in ((-1, -1), (1, -1), (-1, 1), (1, 1))]
+    places = [*zip(NAMES, [*outer, (0, 0)], strict=True), ("grey steps", GREYS), *(("blank", at) for at in BLANKS)]
+    for name, (across, below) in places:
+        x, y = 1754 + across * scale, 1640 + below * scale
+        w, h, r = SHEET[0] / 2 * scale, SHEET[1] / 2 * scale, DISC * scale
+        draw.rectangle((x - w, y - h, x + w, y + h), fill=255, outline=0, width=4)
+        if name in NAMES:
+            draw.ellipse((x - r, y - r, x + r, y + r), fill=0)
+        draw.text((x, y - 125), name, fill=0, font_size=50, anchor="mm")
+        place = f"{(across + BOARD[0] / 2) / 10:.1f} | {(below + BOARD[1] / 2) / 10:.1f}"
+        draw.text((x, y + 110), place, fill=0, font_size=64, anchor="mm")
+    return page
+
+
 def instructions(paper: str) -> Image.Image:
     """A page showing how to hang the sheets."""
     size = PAPERS[paper].size
@@ -106,8 +146,11 @@ def instructions(paper: str) -> Image.Image:
     return page.convert("1")
 
 
-def make(path: Path, paper: str = "a4") -> None:
-    """Writes the instructions and the five sheets. Every paper has the same drawing, larger or smaller."""
+def make(path: Path, paper: str = "a4", board: bool = False) -> None:
+    """Writes the instructions and the five sheets, and the grey steps for the outdoor board.
+
+    Every paper has the same drawing, larger or smaller.
+    """
     # Printed edges must be finer than the photo's pixels, so draw the shapes at 600 dpi.
     fine = sheet().repeat(2, axis=0).repeat(2, axis=1)
     draw_shapes(fine, 600 / 25.4)
@@ -115,18 +158,20 @@ def make(path: Path, paper: str = "a4") -> None:
     dots = 600 / PAPERS[paper].size  # for each inch of this paper
     size = (round(PAPERS[paper].width / 25.4 * dots), round(PAPERS[paper].height / 25.4 * dots))
     place = ((size[0] - drawn.width) // 2, (size[1] - drawn.height) // 2)
-    pages = [instructions(paper).resize(size)]
+    pages = [(board_instructions() if board else instructions(paper)).resize(size)]
     for name in NAMES:
         page = Image.new("L", size, 255)
         page.paste(drawn, place)
         text = f"realdetail, {PAPERS[paper].title}: {name.upper()}. Print at 100% (actual size). This side up."
         ImageDraw.Draw(page).text((place[0] + 240, max(place[1], 0) + 40), text, fill=0, font_size=88)
         pages.append(page.convert("1"))
+    if board:
+        pages.append(grey_page().resize(size))
     pages[0].save(path, save_all=True, append_images=pages[1:], resolution=dots)
 
 
-def greys(path: Path) -> None:
-    """Writes a page of twelve greys, from white to black in equal steps to the eye."""
+def grey_page() -> Image.Image:
+    """A page of twelve greys, from white to black in equal steps to the eye."""
     page = Image.new("L", (3508, 2480), 255)
     draw = ImageDraw.Draw(page)
     text = "realdetail, grey steps. Print at 100%, without colour or contrast changes. This side up."
@@ -137,15 +182,16 @@ def greys(path: Path) -> None:
         bright = 100 - number * 100 / 11
         draw.rectangle((x, y, x + 760, y + 600), fill=round(grey(bright) * 255), outline=0, width=3)
         draw.text((x, y + 610), f"{number + 1}: lightness {bright:.0f}", fill=0, font_size=52)
-    page.save(path, resolution=300)
+    return page
 
 
 def write_all(folder: Path) -> None:
-    """Writes one PDF for each paper size, and the grey steps."""
+    """Writes one PDF for each paper size, the outdoor board, and the grey steps."""
     folder.mkdir(parents=True, exist_ok=True)
     for paper in PAPERS:
         make(folder / f"sharpness-{paper}.pdf", paper)
-    greys(folder / "grey-steps-a4.pdf")
+    make(folder / "outdoor-board-a4.pdf", board=True)
+    grey_page().save(folder / "grey-steps-a4.pdf", resolution=300)
 
 
 def grey(bright: float) -> float:
@@ -249,6 +295,20 @@ def has_squares(small, place, scale):
     return max(light(-95, 12), light(95, 12)) < 0.5 * paper
 
 
+def on_board(found):
+    """Whether the outer sheets hang as on the outdoor board, which is flatter than the wall chart."""
+    corner = {name: np.array(found[name]) for name in NAMES[:4]}
+    wide = np.hypot(*(corner["top right"] - corner["top left"] + corner["bottom right"] - corner["bottom left"]))
+    tall = np.hypot(*(corner["bottom left"] - corner["top left"] + corner["bottom right"] - corner["top right"]))
+    # Half way between the two shapes, which differ by a quarter.
+    return bool(tall / wide < (SPAN[1] / SPAN[0] + BOARD_SPAN[1] / BOARD_SPAN[0]) / 2)
+
+
+def span(found):
+    """The mm between the outer discs, sideways and up and down."""
+    return BOARD_SPAN if on_board(found) else SPAN
+
+
 def share(found, green):
     """The part of the photo's width between the outer discs."""
     return round(float(found["top right"][0] - found["top left"][0]) / green.shape[1], 2)
@@ -257,7 +317,7 @@ def share(found, green):
 def windows(found, shape):
     """The part of each sheet to measure, as slices."""
     height, width = shape
-    scale = (found["top right"][0] - found["top left"][0]) / SPAN[0]
+    scale = (found["top right"][0] - found["top left"][0]) / span(found)[0]
     h, w = (SHEET[1] / 2 - 16) * scale, (SHEET[0] / 2 - 16) * scale
     parts = {}
     for name, (x, y) in found.items():

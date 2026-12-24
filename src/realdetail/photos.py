@@ -236,6 +236,7 @@ def measure(path):
     if len(whole) == 5 and chart.share(whole, green) > 0.45 and complete(raw, whole):
         corner_places, sheet_scale, _ = sharpness.layout(raw, whole)
         known_view["corners"] = [page.piece(raw, corner_places[n], sheet_scale) for n in faults.CORNERS]
+        known_view["hung"] = "board" if chart.on_board(whole) else "wall"
         values |= in_corners(raw, whole, green.shape)
     return known_view | {"values": values, "curves": curves}
 

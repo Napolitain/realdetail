@@ -42,7 +42,19 @@ uv run realdetail site FOLDER site       # the public website, without private d
 |---|---|
 | `sharpness-a4.pdf`, `sharpness-letter.pdf` | Most lenses |
 | `sharpness-a3.pdf` | Ultra-wide lenses: squares are 41% larger. Needs a wall 2.2 m wide |
+| `outdoor-board-a4.pdf` | Outdoors, on a board of 148 x 85 cm. The same five A4 sheets, closer together, with the grey steps and three blank sheets |
 | `grey-steps-a4.pdf` | Looking at tones and exposure. The program does not measure it yet |
+
+### Outdoors
+
+The first page of `outdoor-board-a4.pdf` gives the place of every sheet. `measure` recognizes
+the board from the shape of the chart. For results that compare with those of the wall chart:
+
+- Use the same distance as for the wall chart, and fill `light.json` for the folder.
+- Put the whole board in sun or in shade, without a shadow edge or shine on the black.
+- Hold it still and flat: wind blurs photos, and a bent board looks like lens distortion.
+- Lower the exposure until white paper is not clipped. Start at -1 EV.
+- Compare centre values with the wall chart. Its corners are further from the middle.
 
 ## Limits
 

@@ -13,6 +13,7 @@ def test_every_chart_is_written(tmp_path: Path) -> None:
         "sharpness-letter.pdf",
         "sharpness-a3.pdf",
         "grey-steps-a4.pdf",
+        "outdoor-board-a4.pdf",
     }
 
 

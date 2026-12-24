@@ -20,8 +20,11 @@ ROW = (
     *("cam", "camera", "lens", "reach", "series", "kind", "megapixels", "focal", "photos", "spread"),
     *("scale", "smoothed", "shot", "lux", "lines", "curves", "values", "doubt", "limit"),
 )
-# The wall that may be seen, in mm from the middle: the five sheets and a narrow border.
-SEEN = (chart.SPAN[0] / 2 + chart.SHEET[0] / 2 + 10, chart.SPAN[1] / 2 + chart.SHEET[1] / 2 + 10)
+# What may be seen, in mm from the middle: the five sheets and a narrow border.
+SEEN, SEEN_BOARD = (
+    (across / 2 + chart.SHEET[0] / 2 + 10, down / 2 + chart.SHEET[1] / 2 + 10)
+    for across, down in (chart.SPAN, chart.BOARD_SPAN)
+)
 LARGEST = 25 * 2**20  # bytes in one file that Cloudflare Pages accepts
 DATA = re.compile(r"const D=(\{.*\});$", re.MULTILINE)
 
@@ -45,20 +48,22 @@ def save(image, folder):
     return f"{folder.name}/{name}"
 
 
-def cut(image, place):
-    """The part of a picture that shows the chart, and its place on the wall in mm."""
+def cut(image, place, seen):
+    """The part of a picture within `seen` mm of the middle, and its place on the wall in mm."""
     left, top, width, height = place
     dots = image.width / width
-    x0, y0 = max(left, -SEEN[0]), max(top, -SEEN[1])
-    x1, y1 = min(left + width, SEEN[0]), min(top + height, SEEN[1])
+    x0, y0 = max(left, -seen[0]), max(top, -seen[1])
+    x1, y1 = min(left + width, seen[0]), min(top + height, seen[1])
     box = [round((x0 - left) * dots), round((y0 - top) * dots), round((x1 - left) * dots), round((y1 - top) * dots)]
     return image.crop((box[0], box[1], box[2], box[3])), [x0, y0, x1 - x0, y1 - y0]
 
 
 def public(row, folder):
     """One row of the page with only what may be public."""
-    whole, whole_at = cut(picture(row["view"]["whole"]), row["view"]["wholeAt"])
-    sheet, sheet_at = cut(picture(row["view"]["sheet"]), row["view"]["sheetAt"])
+    # Behind the outdoor board may be people or a house: cut to it unless the wall chart was recognized.
+    seen = SEEN if row.get("hung") == "wall" else SEEN_BOARD
+    whole, whole_at = cut(picture(row["view"]["whole"]), row["view"]["wholeAt"], seen)
+    sheet, sheet_at = cut(picture(row["view"]["sheet"]), row["view"]["sheetAt"], seen)
     corners = row.get("corners")
     return {name: row[name] for name in ROW} | {
         "crop": save(picture(row["crop"]), folder),

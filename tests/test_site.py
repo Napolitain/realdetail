@@ -9,13 +9,14 @@ from realdetail import cameras, site
 from tests.made_up import Camera
 
 
-def test_pictures_are_cut_to_the_chart() -> None:
+@pytest.mark.parametrize("limit", [site.SEEN, site.SEEN_BOARD])
+def test_pictures_are_cut_to_the_chart(limit: tuple[float, float]) -> None:
     # A photo of 3 x 2 m of wall with something red at its left border.
     image = Image.new("RGB", (1500, 1000), "white")
     image.paste("red", (0, 0, 100, 1000))
-    seen, place = site.cut(image, [-1500, -1000, 3000, 2000])
+    seen, place = site.cut(image, [-1500, -1000, 3000, 2000], limit)
     assert (np.asarray(seen) == 255).all()
-    assert place == [-site.SEEN[0], -site.SEEN[1], 2 * site.SEEN[0], 2 * site.SEEN[1]]
+    assert place == [-limit[0], -limit[1], 2 * limit[0], 2 * limit[1]]
 
 
 @pytest.mark.parametrize("text", ["IMG_20261223_1", "DSC08945", "/Users/someone", "a@b.org", "host.name.ts.net"])

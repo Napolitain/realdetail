@@ -7,7 +7,7 @@ their contrast. Only green pixels are used, undeveloped and unsharpened.
 import numpy as np
 from scipy import ndimage
 
-from realdetail.chart import EDGE, NAMES, SPAN, SQUARE, TILT
+from realdetail.chart import EDGE, NAMES, SQUARE, TILT, span
 
 STEP = 0.25  # pixels between points of the combined edge
 GRID = np.linspace(0, 0.5, 65)  # cycles per pixel, for whole curves
@@ -172,7 +172,7 @@ def layout(raw, found):
         along = np.subtract(sides[1], sides[0]) if None not in sides else np.array([190 * scale, 0])
         return corner, float(np.hypot(*along)) / 190, along / np.hypot(*along)
     along = (corner["top right"] - corner["top left"] + corner["bottom right"] - corner["bottom left"]) / 2
-    return corner, float(np.hypot(*along)) / SPAN[0], along / np.hypot(*along)
+    return corner, float(np.hypot(*along)) / span(found)[0], along / np.hypot(*along)
 
 
 def measure(raw, found, sensor=1, details=None):

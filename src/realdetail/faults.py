@@ -3,7 +3,7 @@
 import numpy as np
 from scipy import ndimage, optimize
 
-from realdetail.chart import DISC, NAMES, SPAN
+from realdetail.chart import DISC, NAMES, span
 from realdetail.sharpness import centred, green_pixels, layout
 
 CORNERS = NAMES[:4]
@@ -74,7 +74,7 @@ def distortion(raw, found):
         return None
     seen = (np.array(points) - (width / 2, height / 2)) / (width / 2)
     sheet, offsets = np.array(sheet), np.array(offsets, float)
-    hung = np.array([(-1, -1), (1, -1), (-1, 1), (1, 1), (0, 0)]) * np.array(SPAN) / 2
+    hung = np.array([(-1, -1), (1, -1), (-1, 1), (1, 1), (0, 0)]) * np.array(span(found)) / 2
     far = (seen**2).sum(1)
 
     def differences(values):
