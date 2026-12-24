@@ -5,14 +5,17 @@ middle sheet alone gives the angle.
 """
 
 import json
+import math
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
 from realdetail import conditions
 from realdetail.cameras import DIAGONAL
-from realdetail.conditions import ANGLED, AWAY, CLIPPED, DRIFT
+from realdetail.conditions import AWAY, CLIPPED, DRIFT
 from realdetail.stance import Seen
 
+BESIDE = 50  # mm that the camera may stand beside the disc, or above or below it
+POINTED = 0.8  # degrees that it may point beside the disc
 ROLLED = 2.0  # degrees: from here on, the slanted edges of the chart can come out straight
 ZOOMED = 0.12  # how far the focal length in a file may be from the plan, to trust it for the distance
 FACTOR = 3  # between lux from exposure and the truth: one lamp gave 24 to 261 with the lenses of five cameras
@@ -75,6 +78,9 @@ def announced(here: Spot, distance: float, zoom: float) -> list[str]:
             f"angle: {here.sideways:+.1f} degrees sideways and {here.upright:+.1f} up or down, "
             f"±{max(here.unsure, 0.1):.1f}; rolled by {here.roll:+.1f}"
         )
+    if here.right is not None and here.below is not None:
+        across, down = "right" if here.right > 0 else "left", "below" if here.below > 0 else "above"
+        lines.append(f"place: {abs(here.right) / 10:.0f} cm {across} and {abs(here.below) / 10:.0f} cm {down} the disc")
     if here.lux is None:
         lines.append("light: not known, because the exposure is not in the file or the paper is too bright")
     else:
@@ -82,13 +88,28 @@ def announced(here: Spot, distance: float, zoom: float) -> list[str]:
     return lines
 
 
-def move(here: Spot) -> str:
-    """Where to move the camera so that it stands straight in front."""
-    ways = []
-    for off, back, on in ((here.right, "left", "right"), (here.below, "up", "down")):
-        if off is not None and abs(off) >= 10:
-            ways.append(f"{abs(off) / 10:.0f} cm {back if off > 0 else on}")
-    return f"move the camera {' and '.join(ways)}, and point it at the middle sheet again" if ways else ""
+def move(here: Spot, distance: float) -> str:
+    """How to put the camera straight in front of the disc, or nothing if it is.
+
+    The place comes first: turning a camera that stands aside only makes it look at the disc at an angle.
+    """
+    if here.right is None or here.below is None or here.sideways is None or here.upright is None:
+        return ""
+    # The angle is not known better than this, so neither is the place.
+    limit = max(BESIDE, distance * math.tan(math.radians(here.unsure or 0)))
+    sides = ((here.right, "left", "right"), (here.below, "up", "down"))
+    ways = [f"{abs(off) / 10:.0f} cm {back if off > 0 else on}" for off, back, on in sides if abs(off) > limit]
+    if ways:
+        return f"it is not in front of the disc: move the camera {' and '.join(ways)}, and point it at the disc again"
+    turns = []
+    for off, angle, back, on in (
+        (here.right, here.sideways, "left", "right"),
+        (here.below, here.upright, "up", "down"),
+    ):
+        beside = math.degrees(math.atan2(off, distance)) + angle  # of the disc, in the middle of the photo
+        if abs(beside) > POINTED:
+            turns.append(f"{abs(beside):.1f} degrees {back if beside > 0 else on}")
+    return f"it does not point at the disc: turn the camera {' and '.join(turns)}, without moving it" if turns else ""
 
 
 def wrong(here: Spot, distance: float, zoom: float, lux: float | None) -> list[str]:
@@ -98,8 +119,8 @@ def wrong(here: Spot, distance: float, zoom: float, lux: float | None) -> list[s
         found.append(f"the photo looks like {here.zoom:.0f} mm instead of {zoom:g} mm: set the zoom")
     if here.distance is not None and abs(here.distance / distance - 1) > AWAY:
         found.append(f"the camera is about {here.distance:.0f} mm away instead of {distance:g} mm")
-    if here.sideways is not None and here.upright is not None and max(abs(here.sideways), abs(here.upright)) > ANGLED:
-        found.append(f"it is over {ANGLED:g} degrees from straight in front: {move(here)}")
+    if way := move(here, here.distance or distance):
+        found.append(way)
     if abs(here.roll) > ROLLED:
         found.append(f"it is rolled by {here.roll:+.1f} degrees: level it")
     if here.paper >= CLIPPED:

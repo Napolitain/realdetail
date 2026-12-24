@@ -302,7 +302,7 @@ def test_check_stops_a_camera_that_stands_aside(tmp_path: Path) -> None:
     test, said = plan(tmp_path), []
     test.cameras[0].steps = [session.Step(50)]
     camera = Fake({50: light}, lambda _, seen: seen)
-    with pytest.raises(session.Problem, match=r"straight in front: move the camera (19|20|21) cm left"):
+    with pytest.raises(session.Problem, match=r"in front of the disc: move the camera (19|20|21) cm left"):
         session.go(test, say=said.append, connect=lambda *_: camera)
     assert camera.count == 1
     assert any("angle: -5" in line for line in said)

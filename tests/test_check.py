@@ -19,8 +19,23 @@ SHOT: Shot = {"seconds": 0.01, "aperture": 2.0, "iso": 400}
         (replace(GOOD, distance=2500.0), "about 2500 mm away instead of 2210 mm"),
         (replace(GOOD, distance=None, zoom=50.0), "looks like 50 mm instead of 83 mm"),
         (replace(GOOD, sideways=-5.0, right=193.0), "move the camera 19 cm left, and point"),
-        (replace(GOOD, sideways=5.0, upright=4.0, right=-193.0, below=150.0), "19 cm right and 15 cm up"),
-        (replace(GOOD, upright=-4.0, below=-150.0), "15 cm down"),
+        (replace(GOOD, sideways=5.0, upright=-4.0, right=-193.0, below=155.0), "19 cm right and 16 cm up"),
+        (replace(GOOD, upright=4.0, below=-155.0), "move the camera 16 cm down, and point"),
+        # Parallel to the wall, but beside the disc.
+        (
+            replace(GOOD, sideways=0.0, upright=0.0, right=-100.0, below=0.0),
+            "in front of the disc: move the camera 10 cm right",
+        ),
+        (replace(GOOD, sideways=0.0, upright=0.0, right=0.0, below=-200.0), "move the camera 20 cm down"),
+        # In front of the disc, but looking elsewhere.
+        (
+            replace(GOOD, sideways=2.0, upright=0.0, right=0.0, below=0.0),
+            "turn the camera 2.0 degrees left, without moving",
+        ),
+        (
+            replace(GOOD, sideways=0.0, upright=6.0, right=0.0, below=0.0),
+            "turn the camera 6.0 degrees up, without moving",
+        ),
         (replace(GOOD, roll=-2.4), "rolled by -2.4 degrees"),
         (replace(GOOD, paper=0.97), "too bright"),
         (replace(GOOD, lux=1000.0), "1000 lux instead of 80"),
@@ -36,10 +51,15 @@ def test_each_mistake_is_explained(here: Spot, why: str) -> None:
 def test_a_good_or_unknown_setup_is_not_stopped() -> None:
     assert check.wrong(GOOD, 2210, 83, 80) == []
     assert check.wrong(replace(GOOD, lux=5.0), 2210, 83, None) == []
+    # Four cm to the side, looking at the disc.
+    assert check.wrong(replace(GOOD, sideways=-1.0, right=40.0), 2210, 83, 80) == []
+    # The angle is only known within 2 degrees, so 7 cm may be a mistake.
+    assert check.wrong(replace(GOOD, sideways=-1.8, right=70.0, unsure=2.0), 2210, 83, 80) == []
     unknown = replace(GOOD, distance=None, lux=None, sideways=None, upright=None, unsure=None, right=None, below=None)
     assert check.wrong(unknown, 2210, 83, 80) == []
     assert sum("not known" in line for line in check.announced(unknown, 2210, 83)) == 3
-    assert "about 80 lux" in check.announced(GOOD, 2210, 83)[2]
+    assert "about 80 lux" in check.announced(GOOD, 2210, 83)[-1]
+    assert "place: 19 cm left and 0 cm above the disc" in check.announced(replace(GOOD, right=-193.0), 2210, 83)
 
 
 def test_distance_needs_a_focal_length_that_fits_the_zoom() -> None:

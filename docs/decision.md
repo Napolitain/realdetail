@@ -26,6 +26,7 @@ and are the owner's to correct.
 | 2026-12-24 | Never compare tests in different light: 5 to 10, 50 to 150, and 1,000 to 100,000 lux are groups of their own. | "Those are different scenarios." | Not stated |
 | 2026-12-24 | The median lux of a session decides its group, not a typed value. | There is no light meter yet. | Not stated |
 | 2026-12-24 | Identify sessions: from when a device is put in place. | Within one, angle and distance should hardly change, except a little on a Sony, whose zoom is turned by hand. | Not stated |
+| 2026-12-24 | The check stops if the camera stands beside, above or below the disc, even if it is parallel to the wall. | It should be parallel to the chart and right in front of its disc. | Not stated |
 | 2026-12-24 | Before each series, take one temporary photo, announce distance, angle and light, and delete it. | To know whether they are right before shooting. | High |
 | 2026-12-24 | Always go from the longest zoom to the widest, on all devices, and check the setup at the longest. | It is easiest there to estimate angle, distance and the rest. | Medium to high: "i think always" |
 | 2026-12-24 | Use the best settings each camera has: HEIF if possible, 10 bits, and RAW. The plan checks it. | Reason not given. | High: "must ensure" |
