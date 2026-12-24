@@ -42,6 +42,7 @@ REAL = {
     "upright tilt": "Top vs bottom %",
 }
 LINES = (500, 1000, 1500, 2000, 2500, 3000)  # LW/PH shown of the curves
+MISPLACED = 0.06  # how far an outer sheet may seem to be from its place, as a part of its distance
 ENLARGE = 3  # for photos where the squares have too few pixels
 CURVES = {"edges": "Edges", "dots": "Texture", "truth": "Really printed"}
 VALUES = COLUMNS | REAL | {f"{name} {at}": f"{title} at {at} %" for name, title in CURVES.items() for at in LINES}
@@ -239,7 +240,7 @@ def measure(path: Path) -> Measured | Unmeasured:
         curves |= {"dots": dots[0], "truth": dots[1]}
     values = in_centre(raw, middle, centre, edges, curves)
     whole = chart.locate(green)
-    if len(whole.places) == 5 and chart.share(whole, green) > 0.45 and complete(raw, whole):
+    if agrees(raw, middle, whole) and chart.share(whole, green) > 0.45 and complete(raw, whole):
         corner_places, sheet_scale, _ = sharpness.layout(raw, whole)
         known_view["corners"] = [page.piece(raw, corner_places[n], sheet_scale) for n in faults.CORNERS]
         known_view["hung"] = "board" if chart.on_board(whole) else "wall"
@@ -298,6 +299,21 @@ def complete(raw: Floats, whole: Found) -> bool:
     aside, above = (95 + 28) * scale, 28 * scale
     places = [corner[name] for name in faults.CORNERS]
     return all(aside < x < width - aside and above < y < height - above for x, y in places)
+
+
+def agrees(raw: Floats, middle: Found, whole: Found) -> bool:
+    """Whether the outer sheets lie where the middle one says. Elsewhere, something in the room was
+    taken for a sheet. Bending and a turned camera move them by a few percent."""
+    if len(whole.places) < 5:
+        return False
+    corner, scale, along = sharpness.layout(raw, middle)
+    down = np.array([-along[1], along[0]])
+    across, below = (side / 2 for side in chart.span(whole))
+    for name, (x, y) in zip(faults.CORNERS, ((-1, -1), (1, -1), (-1, 1), (1, 1)), strict=True):
+        expected = corner["centre"] + scale * (x * across * along + y * below * down)
+        if np.hypot(*(2 * np.array(whole.places[name]) - expected)) > MISPLACED * scale * np.hypot(across, below):
+            return False
+    return True
 
 
 def noise_of(one: Path, two: Path) -> Noise | None:

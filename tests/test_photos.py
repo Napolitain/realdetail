@@ -4,7 +4,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-from realdetail import cameras, photos
+from realdetail import cameras, chart, faults, photos
 from realdetail.shapes import Found, Point, Values
 from tests.made_up import Camera, measured, near, value
 
@@ -99,3 +99,25 @@ def test_whole_report() -> None:
     )
     near("light is on the page", int('"lux": 20000' in lit), 1, 0)
     near("the page has the data and pictures", int("made-up" in page and page.count("data:image/") == 8), 1, 0)
+
+
+def test_something_else_is_not_taken_for_an_outer_sheet() -> None:
+    camera = Camera((1200, 1600))
+    light = np.dstack([0.5 * camera.photo((0.0, 0.0, 2210.0), 35, 0.6)] * 3)
+    raw = photos.developed(light, [0, 0, 0], 1.0, 0)
+    green = faults.planes(raw)[1]
+    middle, whole = chart.locate_middle(green), chart.locate(green)
+    assert middle is not None
+    assert photos.agrees(raw, middle, whole)
+    x, y = whole.places["bottom left"]
+    lamp = Found(whole.places | {"bottom left": (x + 60, y)}, whole.scale)
+    assert not photos.agrees(raw, middle, lamp)
+    assert not photos.agrees(raw, middle, Found({"centre": whole.places["centre"]}))
+
+
+def test_a_photo_without_all_outer_sheets_is_still_measured(tmp_path: Path) -> None:
+    light = 0.45 * Camera((1200, 1600)).photo((0.0, 0.0, 2210.0), 85, 0.6)
+    Image.fromarray(np.uint8(light ** (1 / 2.2) * 255)).convert("RGB").save(tmp_path / "a.jpg", quality=95)
+    found = measured(tmp_path / "a.jpg")
+    assert found["values"].get("centre") is not None
+    assert "corners" not in found
