@@ -16,6 +16,7 @@ and are the owner's to correct.
 
 | Date | What | Why | Confidence |
 |---|---|---|---|
+| 2026-12-24 | Of a burst on the Panasonic TZ7, use one photo: the one with the longest shutter time. | In a burst, the camera may have "cheated". Its photos are nearly duplicates. | Not stated |
 | 2026-12-24 | On a phone: calibrate at the longest zoom with real photos, then check, then take all photos in one go. | The live picture gave wrong distances, and copying after each photo took far too long. | High |
 | 2026-12-24 | Always focus on the disc in the middle. | It helps the focus. | High |
 | 2026-12-24 | 5 photos in 1 round by default. 5 in 2 rounds, or 3 in 2, are the alternatives. | Reason not given; speed matters. | High |
