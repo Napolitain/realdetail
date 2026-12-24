@@ -16,11 +16,11 @@ and are the owner's to correct.
 
 | Date | What | Why | Confidence |
 |---|---|---|---|
+| 2026-12-24 | Take several photos of each step, and use the median. | Reason not given. Keeping only the better photo would favour lucky ones. | Medium: "ideally" |
 | 2026-12-24 | Keep the shutter time and let ISO rise at smaller apertures. No test with a fixed ISO. | The lab controls light, distance and scene, but results must not hold only in the lab: outside and without a tripod, a camera should perform reasonably similarly. An f/2.8 lens captures more light, which allows a shorter shutter time or a lower ISO, so it is not necessarily worse than f/5.6. | Medium to high |
 | 2026-12-24 | A rough estimate of the light is enough, such as 80 lux for anything from 50 to 125. | 5, 100 and 1,000 lux are different tests. 50 and 125 are nearly the same one. | High |
 | 2026-12-24 | Take photos from a test plan file: checked at once, repeated if bad, and resumable. | Results have to be reproducible. The same phone gave different values in two sessions. | Medium: not used with a real camera yet |
 | 2026-12-24 | Prefer the A4 chart. US Letter, A3 and grey steps are alternatives. | A4 is the easiest to reproduce. | Medium |
-| 2026-12-23 | Replace a photo only if the new one is better, and take few photos. | Reason not given. | Medium |
 
 ## Website
 
@@ -48,3 +48,4 @@ and are the owner's to correct.
 | Date | What | Replaced by | Why |
 |---|---|---|---|
 | 2026-12-24 | Host the site on Cloudflare Pages. | A Cloudflare Worker, the same day | Workers get the new features, and one was already in use. |
+| 2026-12-23 | Replace a photo only if the new one is better, and take few photos. | Several photos and their median, on 2026-12-24 | See the new decision. |
