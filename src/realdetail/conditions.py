@@ -400,6 +400,11 @@ def shown(values: Sequence[float], form: Callable[[float], str]) -> str:
     return " to ".join(dict.fromkeys(form(value) for value in values))
 
 
+def sensitivity(iso: float) -> str:
+    """The ISO, which some old cameras do not write where others do."""
+    return f"{iso:g}" if iso else "N/A"
+
+
 def speed(seconds: float) -> str:
     return f"1/{1 / seconds:.0f}" if 0 < seconds < 0.4 else f"{seconds:g}"
 
@@ -454,7 +459,7 @@ def document(setup: Setup) -> str:
             row.width,
             shown(row.seconds, speed),
             f"{row.aperture:g}",
-            shown(row.iso, "{:g}".format),
+            shown(row.iso, sensitivity),
             f"{row.paper:.0%}",
             "-" if row.lux is None else f"{row.lux:.0f}",
             f"{turned}{row.roll:+.1f}",

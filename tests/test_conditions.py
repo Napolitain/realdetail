@@ -5,7 +5,7 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from realdetail import conditions, main, photos, stance
+from realdetail import cameras, conditions, main, photos, stance
 from realdetail.shapes import Shot
 from realdetail.sheet import Stand
 from realdetail.stance import Seen
@@ -114,3 +114,11 @@ def test_setup_command_writes_both_files(
     assert sides.sides is not None
     near("even light", max(map(abs, sides.sides)), 0, 0.05)
     assert "## To repeat it" in (tmp_path / "setup.md").read_text()
+
+
+def test_a_missing_iso_is_said() -> None:
+    old = seen("a/1.jpg")._replace(shot={**SHOT, "iso": 0})
+    assert conditions.shown(conditions.step("old", "", [old], 2210, 1.0).iso, conditions.sensitivity) == "N/A"
+    assert conditions.shown([400, 800], conditions.sensitivity) == "400 to 800"
+    assert cameras.exposure(old.shot) == [0.01, 2.0, "N/A"]
+    assert cameras.exposure(SHOT) == [0.01, 2.0, 400]

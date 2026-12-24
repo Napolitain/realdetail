@@ -149,7 +149,9 @@ const choose=()=>{const by=Object.fromEntries(cams.map(c=>[c.id,{lens:lensOf(c)?
  chosen=D.rows.filter(r=>{if(r.aside)return false;const{lens,[r.kind]:a}=by[r.cam];return(!lens||r.glass===lens)&&(a==null||r.shot.aperture===a)})};
 const series=r=>r.series.replace(/^(raw|heif|jpeg)-?/,'').replaceAll('-',' ').replace(/^f(?=\d)/,'f/');
 const speed=t=>t>=.4?`${num(t,1)} s`:`1/${Math.round(1/t)} s`;
-const shot=r=>[r.shot.aperture&&!/f\d/.test(r.series)&&`f/${r.shot.aperture}`,r.shot.seconds&&speed(r.shot.seconds),r.shot.iso&&`ISO\u00a0${r.shot.iso}`].filter(Boolean).join(', ');
+// Some old cameras keep the ISO to themselves. Files without any exposure say nothing at all.
+const iso=s=>s.seconds&&`ISO\u00a0${s.iso||'N/A'}`;
+const shot=r=>[r.shot.aperture&&!/f\d/.test(r.series)&&`f/${r.shot.aperture}`,r.shot.seconds&&speed(r.shot.seconds),iso(r.shot)].filter(Boolean).join(', ');
 const format=r=>r.kind==='RAW'?'RAW':/heif/.test(r.series)?'HEIF':'JPEG';
 const about=r=>[`${r.focal} mm`,format(r),series(r).replace(/\d+mp/,''),`${r.megapixels}\u00a0MP`].filter(Boolean).join(', ')+(r.doubt?' (?)':'');
 // Each camera is shown by one series: for RAW the size of its finished photos, then the one with most lenses.
@@ -227,7 +229,7 @@ function views(){
    mid=(from,size,seen)=>seen<size?Math.min(from+size-seen/2,Math.max(from+seen/2,0)):from+size/2,cx=mid(x0,W,wide),cy=mid(y0,H,tall);
   k.f.firstChild.style.aspectRatio=W/H;
   for(const[n,[x,y,w,h]]of[[k.a,c.r.view.wholeAt],[k.b,c.r.view.sheetAt]])n.style.cssText=`left:${((x-cx)/wide+.5)*100}%;top:${((y-cy)/tall+.5)*100}%;width:${w/wide*100}%;height:${h/tall*100}%`;
-  const s=c.r.shot,took=[s.aperture&&`f/${s.aperture}`,s.iso&&`ISO\u00a0${s.iso}`,s.seconds&&speed(s.seconds).replace(' ','\u00a0')].filter(Boolean).join(' · ');
+  const s=c.r.shot,took=[s.aperture&&`f/${s.aperture}`,iso(s),s.seconds&&speed(s.seconds).replace(' ','\u00a0')].filter(Boolean).join(' · ');
   k.tag.replaceChildren(el('span',{class:'dot'}),el('b',{},c.name),` · ${c.r.focal} mm ${c.k<1?'cropped':own(c.r)?'lens':'zoom'}`,took?el('span',{class:'shot'},` · ${took}`):'',lit(c.r)?` · ${lit(c.r)}`:'');
   k.text.textContent=`${c.pair?`picture cropped from ${c.r.focal} mm`:how(c)}, ${what(c.r)}${shot(c.r)?`. ${shot(c.r)}`:''}${c.r.lens?`. ${c.r.lens}`:''}`}
  const f=list.map(c=>cards[c.id].f),h=$('views');if(f.length!==h.children.length||f.some((n,i)=>h.children[i]!==n))h.replaceChildren(...f)

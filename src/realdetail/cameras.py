@@ -243,9 +243,14 @@ def report(folder: Path, distance: float, places: Mapping[str, Placement] | None
         for r in rows:
             plain: dict[str, object] = dict(r)
             writer.writerow(
-                [*(plain[name] for name in start), *r["shot"].values(), *(r["values"].get(name) for name in VALUES)]
+                [*(plain[name] for name in start), *exposure(r["shot"]), *(r["values"].get(name) for name in VALUES)]
             )
     return text
+
+
+def exposure(shot: Shot) -> list[float | str]:
+    """Seconds, aperture and ISO, which some old cameras do not write where others do."""
+    return [shot["seconds"], shot["aperture"], shot["iso"] or "N/A"]
 
 
 def trusted(
