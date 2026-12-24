@@ -17,6 +17,8 @@ and are the owner's to correct.
 | Date | What | Why | Confidence |
 |---|---|---|---|
 | 2026-12-24 | Of a burst on the Panasonic TZ7, use one photo: the one with the longest shutter time. | In a burst, the camera may have "cheated". Its photos are nearly duplicates. | Not stated |
+| 2026-12-24 | A menu on the page changes which of several photos is shown: the fairest (as below, the default), the sharpest or the softest. | "It is still good we can change policy." | Not stated |
+| 2026-12-24 | If a camera has several photos of one zoom, the page shows the one with the better setup: angle, tilt and distance first, then a shutter time that is not too slow, then the median in real detail. | "More neutral config". It does not have to be the sharpest, and does not have to avoid it either. | "Usually good" |
 | 2026-12-24 | On a phone: calibrate at the longest zoom with real photos, then check, then take all photos in one go. | The live picture gave wrong distances, and copying after each photo took far too long. | High |
 | 2026-12-24 | Always focus on the disc in the middle. | It helps the focus. | High |
 | 2026-12-24 | 5 photos in 1 round by default. 5 in 2 rounds, or 3 in 2, are the alternatives. | Reason not given; speed matters. | High |

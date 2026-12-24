@@ -164,6 +164,10 @@ of the distance, of the best), and their median is shown. If another series show
 zoom from a better place, the worse one is only in the table of all values. A badly placed photo is
 used if a camera has no other, and the page says so when it is over 3 degrees or 8% off.
 
+Where a camera has several such photos of one zoom, the page shows one with a shutter time of 1/20 s or
+shorter if there is one, and of those the middle one in real detail. A menu shows the sharpest or the softest one instead, to see how
+much that matters.
+
 One camera alone can be wrong by a factor of 3, but always in the same way. For a test with only one
 or two cameras, give an earlier test with at least three, taken in one light:
 `--light-from EARLIER_FOLDER`. It needs a `setup.json`, which `realdetail setup` writes.
