@@ -92,6 +92,8 @@ Samsung S26 Ultra: test on both sides of it.
 only named values, cuts pictures to the chart, saves them again without any information about
 place, date or device, and stops if it finds a file name, a folder or an address.
 
+What was decided and why is in [docs/decision.md](docs/decision.md).
+
 ## Website
 
 The public site is a Cloudflare Worker that only serves files. It is published by hand, so

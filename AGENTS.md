@@ -36,6 +36,10 @@ routine work; keep dependency upgrades intentional and include the relevant lock
 files. Clarify consequential library choices or missing constraints with the user
 before adopting them.
 
+Read `docs/decision.md` before proposing a change of method, website or project setup. Add new
+decisions of the owner there: what, why and confidence. Do not fill in a reason or a confidence
+that was not given or clearly implied; ask.
+
 ## Verification Policy
 
 Use the repository's existing build, lint and test commands. Add meaningful

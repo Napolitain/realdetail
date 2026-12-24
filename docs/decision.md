@@ -1,0 +1,50 @@
+# Decisions
+
+What was decided for this project, why, and how sure it is. Newest first in each table. When a
+decision changes, move the old one to [Replaced](#replaced) instead of deleting it.
+
+Confidence tells how likely a decision is to stay:
+
+- **High**: a firm rule, or chosen clearly. Ask before changing it.
+- **Medium**: chosen, with no strong reason against changing it later.
+- **Low**: good for now, and expected to be looked at again.
+
+Words in quotes are the owner's. Other confidence levels are read from how the decision was made,
+and are the owner's to correct.
+
+## Tests
+
+| Date | What | Why | Confidence |
+|---|---|---|---|
+| 2026-12-24 | Keep the shutter time and let ISO rise at smaller apertures. No test with a fixed ISO. | f/5.6 may be sharper, but it costs light. It is honest that the result shows both. | Low: "for now, I may change later" |
+| 2026-12-24 | A rough estimate of the light is enough, such as 80 lux for anything from 50 to 125. | 5, 100 and 1,000 lux are different tests. 50 and 125 are nearly the same one. | High |
+| 2026-12-24 | Take photos from a test plan file: checked at once, repeated if bad, and resumable. | Results have to be reproducible. The same phone gave different values in two sessions. | Medium: not used with a real camera yet |
+| 2026-12-24 | Offer charts for A4, US Letter and A3, and grey steps. | Reason not given. A3 suits ultra-wide lenses, whose photos show A4 sheets too small. | Medium |
+| 2026-12-23 | Replace a photo only if the new one is better, and take few photos. | Reason not given. | Medium |
+
+## Website
+
+| Date | What | Why | Confidence |
+|---|---|---|---|
+| 2026-12-24 | The public site holds no people, places (GPS) or other personal data. Its pictures show only the chart. | Privacy. | High: "absolutely" |
+| 2026-12-24 | A private version, on our own network, keeps everything, with people and places. | It is only for us, and more data is useful. | High |
+| 2026-12-24 | One line for each camera, with menus for its lens and its aperture. | More lenses will come, and f/2.8 and f/5.6 should be easy to compare. | High |
+| 2026-12-24 | Host it as a Cloudflare Worker that only serves files. | It works the same way as another site of ours, and Cloudflare recommends it for new sites. | High |
+| 2026-12-24 | Made mainly for ourselves: public to read, with short notes and no promises. | Reason not given. | Medium |
+| 2026-12-23 | Show many charts, and add data and metrics over time. | "Charts and graphs are great." | High |
+
+## Project
+
+| Date | What | Why | Confidence |
+|---|---|---|---|
+| 2026-12-24 | Work on the main branch, and push often. | Finished work was missing on GitHub. | High |
+| 2026-12-24 | Keep the printable PDF charts in the repository. | They were missing on GitHub, where they are looked for. | High |
+| 2026-12-24 | Keep analysis here and camera control in [cdb](https://github.com/Napolitain/cdb), used as a submodule. | The analysis is a project of its own. | High |
+| 2026-12-24 | cdb keeps its own health and sharpness checks, even if some code is there twice. | Reason not given. | Medium |
+| 2026-12-23 | Never change camera firmware, or do anything that could break a camera. | It may break the camera for good. | High: "strictly forbidden" |
+
+## Replaced
+
+| Date | What | Replaced by | Why |
+|---|---|---|---|
+| 2026-12-24 | Host the site on Cloudflare Pages. | A Cloudflare Worker, the same day | Workers get the new features, and one was already in use. |
