@@ -3,7 +3,7 @@
 import argparse
 from pathlib import Path
 
-from realdetail import cameras, chart, conditions, session, site
+from realdetail import cameras, chart, compare, conditions, session, site
 
 
 def main(arguments: list[str] | None = None) -> int:
@@ -29,6 +29,21 @@ def main(arguments: list[str] | None = None) -> int:
     test.add_argument("plan", type=Path)
     test.add_argument("--camera", default="", help="folder of the only camera to use now")
     test.add_argument("--anyway", action="store_true", help="go on if the check of the setup finds something wrong")
+    cmp = commands.add_parser("compare", help="check or compare setup and quality metrics across sessions or cameras")
+    cmp.add_argument("paths", type=Path, nargs="+", help="one path to check, or two paths to compare")
+    cmp.add_argument(
+        "--camera",
+        action="append",
+        default=[],
+        help="camera filter (repeat twice for A vs B in one path)",
+    )
+    cmp.add_argument("--series", default="", help="series filter (substring match)")
+    cmp.add_argument("--zoom", default="", help="focal length range in mm, e.g. 14:85 or 35")
+    cmp.add_argument("--distance", type=float, default=2210, help="mm from the lens to the wall when not in setup.json")
+    cmp.add_argument("--paper", choices=chart.PAPERS, default="a4", help="size of the printed sheets")
+    cmp.add_argument("--tolerance", type=float, default=0.08, help="relative zoom tolerance when pairing steps")
+    cmp.add_argument("--only", choices=("all", "setup", "quality"), default="all", help="sections to include")
+    cmp.add_argument("--format", dest="output_format", choices=("markdown", "json", "csv"), default="markdown")
     options = parser.parse_args(arguments)
     earlier = getattr(options, "light_from", None)
     if earlier is not None and not (earlier.expanduser() / "setup.json").exists():
@@ -47,6 +62,23 @@ def main(arguments: list[str] | None = None) -> int:
             return 1
     elif options.command == "setup":
         return setup(options.folder.expanduser(), options.distance, options.paper, options.light_from)[0]
+    elif options.command == "compare":
+        try:
+            print(
+                compare.run(
+                    paths=options.paths,
+                    cameras=options.camera,
+                    series=options.series,
+                    zoom=options.zoom,
+                    distance=options.distance,
+                    paper=options.paper,
+                    tolerance=options.tolerance,
+                    only=options.only,
+                    output_format=options.output_format,
+                )
+            )
+        except ValueError as wrong:
+            parser.error(str(wrong))
     else:
         path = options.folder.expanduser()
         # The setup comes first: it tells the light, and which photos were taken from the right place.
