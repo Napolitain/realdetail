@@ -1,0 +1,121 @@
+"""Builds the public website from a measured folder, without anything private.
+
+Only what is named here is copied. Pictures are cut to the chart and saved again, so they hold
+no place, date or serial number, and names of photo files are left out.
+"""
+
+import base64
+import hashlib
+import io
+import json
+import re
+import shutil
+from pathlib import Path
+
+from PIL import Image
+
+from realdetail import chart
+
+ROW = (
+    *("cam", "camera", "lens", "reach", "series", "kind", "megapixels", "focal", "photos", "spread"),
+    *("scale", "smoothed", "shot", "lux", "lines", "curves", "values", "doubt", "limit"),
+)
+# The wall that may be seen, in mm from the middle: the five sheets and a narrow border.
+SEEN = (chart.SPAN[0] / 2 + chart.SHEET[0] / 2 + 10, chart.SPAN[1] / 2 + chart.SHEET[1] / 2 + 10)
+LARGEST = 25 * 2**20  # bytes in one file that Cloudflare Pages accepts
+DATA = re.compile(r"const D=(\{.*\});$", re.MULTILINE)
+
+
+class Unsafe(Exception):
+    """Something that must not be published."""
+
+
+def picture(data):
+    """The picture in a data address, without anything but its pixels."""
+    with Image.open(io.BytesIO(base64.b64decode(data.split(",", 1)[1]))) as image:
+        return image.convert("RGB").copy()
+
+
+def save(image, folder):
+    """Writes a picture under a name that says nothing, and returns its address on the site."""
+    file = io.BytesIO()
+    image.save(file, "WEBP", quality=82, method=4)
+    name = f"{hashlib.sha256(file.getvalue()).hexdigest()[:20]}.webp"
+    (folder / name).write_bytes(file.getvalue())
+    return f"{folder.name}/{name}"
+
+
+def cut(image, place):
+    """The part of a picture that shows the chart, and its place on the wall in mm."""
+    left, top, width, height = place
+    dots = image.width / width
+    x0, y0 = max(left, -SEEN[0]), max(top, -SEEN[1])
+    x1, y1 = min(left + width, SEEN[0]), min(top + height, SEEN[1])
+    box = [round((x0 - left) * dots), round((y0 - top) * dots), round((x1 - left) * dots), round((y1 - top) * dots)]
+    return image.crop((box[0], box[1], box[2], box[3])), [x0, y0, x1 - x0, y1 - y0]
+
+
+def public(row, folder):
+    """One row of the page with only what may be public."""
+    whole, whole_at = cut(picture(row["view"]["whole"]), row["view"]["wholeAt"])
+    sheet, sheet_at = cut(picture(row["view"]["sheet"]), row["view"]["sheetAt"])
+    corners = row.get("corners")
+    return {name: row[name] for name in ROW} | {
+        "crop": save(picture(row["crop"]), folder),
+        "corners": [save(picture(one), folder) for one in corners] if corners else None,
+        "view": {
+            "whole": save(whole, folder),
+            "sheet": save(sheet, folder),
+            "wholeAt": whole_at,
+            "sheetAt": sheet_at,
+            "photo": row["view"]["wholeAt"],
+        },
+    }
+
+
+def build(folder, out):
+    """Writes the website of a measured `folder` to `out`, and returns the size of each file."""
+    template = Path(__file__).with_name("page.html").read_text()
+    found = DATA.search((folder / "report.html").read_text())
+    if not found:
+        raise Unsafe("report.html has no data: run `realdetail measure` first")
+    data = json.loads(found[1])
+    if out.exists():
+        # Only ever clear a folder that this function made.
+        if any(out.iterdir()) and not (out / ".realdetail-site").exists():
+            raise Unsafe(f"{out} holds something else")
+        shutil.rmtree(out)
+    (out / "pictures").mkdir(parents=True)
+    (out / ".realdetail-site").touch()
+    page = {name: data[name] for name in ("cameras", "grid", "notes", "titles")}
+    page["problems"] = [f"{len(data['problems'])} photos"] if data["problems"] else []
+    page["rows"] = [public(row, out / "pictures") for row in data["rows"]]
+    page["printed"] = save(picture(data["printed"]), out / "pictures")
+    text = json.dumps(page, ensure_ascii=False).replace("<", "\\u003c")
+    (out / "index.html").write_text(template.replace("/*DATA*/null", text))
+    chart.write_all(out / "charts")
+    check(out)
+    return {str(file.relative_to(out)): file.stat().st_size for file in out.rglob("*") if file.is_file()}
+
+
+PRIVATE = {
+    "a file name of a photo": re.compile(r"(IMG_|DSC|PXL_)\d|\d{8}_\d{6}"),
+    "a folder of a computer": re.compile(r"/(Users|home)/\w"),
+    "an email address": re.compile(r"\b[\w.]+@[\w-]+\.[a-z]{2,}"),
+    "a tailnet address": re.compile(r"\.ts\.net"),
+}
+
+
+def check(out):
+    """Stops if something private or too large is on the site."""
+    text = (out / "index.html").read_text()
+    for what, pattern in PRIVATE.items():
+        if seen := pattern.search(text):
+            raise Unsafe(f"the page holds {what}: {seen[0]}")
+    for file in out.rglob("*"):
+        if file.is_file() and file.stat().st_size > LARGEST:
+            raise Unsafe(f"{file.name} is too large for Cloudflare Pages")
+        if file.suffix == ".webp":
+            with Image.open(file) as image:
+                if image.getexif() or image.info.keys() & {"exif", "xmp", "icc_profile"}:
+                    raise Unsafe(f"{file.name} holds more than pixels")

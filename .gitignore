@@ -1,5 +1,20 @@
-/target/
-lcov.info
-mutants.out*/
-.DS_Store
 __pycache__/
+*.py[cod]
+.venv/
+dist/
+build/
+.pytest_cache/
+.ruff_cache/
+coverage.xml
+.coverage*
+htmlcov/
+mutants/
+.hypothesis/
+
+# Photos and results stay on the computer that made them.
+.measured/
+/tests-of-cameras/
+/site/
+/charts/
+.wrangler/
+.DS_Store

@@ -1,12 +1,15 @@
-"""The printed test chart: making it, finding it in a photo, and guiding the camera to it.
+"""The printed test chart: making it, and finding it in a photo.
 
 Five identical A4 sheets on a wall: one in the middle and four around it, with the
 centres of the outer discs 1200 mm apart sideways and 800 mm up and down.
 """
 
 import math
+from pathlib import Path
+from typing import NamedTuple
 
 import numpy as np
+from PIL import Image, ImageDraw
 from scipy import ndimage, signal
 
 SHEET = (297, 210)  # mm
@@ -14,9 +17,22 @@ SPAN = (1200, 800)  # mm between disc centres
 SQUARE, TILT, EDGE = 44, 5, 7  # mm and degrees: tilted squares, and how much to use beside an edge
 DISC, RING = 15, 25  # mm, radii of the black disc and the white ring around it
 FILLED = 0.76  # share of the photo's width that SPAN should take
-SENSOR = 35.7  # mm
-NEAR, FAR = 0.69, 0.5  # smallest share of the width: normally, and when the tripod must stay
-ANGLE = 2  # degrees off that are fine: a sheet hung 1 cm wrong looks like 1.5
+
+
+class Paper(NamedTuple):
+    """A sheet of paper in mm, and how large the drawing is on it: 1 on A4."""
+
+    title: str
+    width: float
+    height: float
+    size: float
+
+
+PAPERS = {
+    "a4": Paper("A4", 297, 210, 1),
+    "letter": Paper("US Letter", 279.4, 215.9, 279.4 / 297),
+    "a3": Paper("A3", 420, 297, 420 / 297),
+}
 NAMES = ["top left", "top right", "bottom left", "bottom right", "centre"]
 
 
@@ -61,49 +77,81 @@ def draw_shapes(page, dots_per_mm):
         part[size < inner] = 0
 
 
-def instructions():
+def instructions(paper: str) -> Image.Image:
     """A page showing how to hang the sheets."""
-    from PIL import Image, ImageDraw
-
+    size = PAPERS[paper].size
+    aside, down = (f"{side * size / 10:.1f} cm" for side in SPAN)
     page = Image.new("L", (3508, 2480), 255)
     draw = ImageDraw.Draw(page)
     draw.text((200, 120), "How to hang the five sheets", fill=0, font_size=110)
     text = (
-        "1. Print pages 2 to 6 at 100% (actual size), on plain white paper, landscape.\n"
-        "    Check: each black disc must be 3 cm wide. On US Letter paper, use Fit to page instead.\n"
+        f"1. Print pages 2 to 6 at 100% (actual size), on plain white {PAPERS[paper].title} paper, landscape.\n"
+        f"    Check: each black disc must be {2 * DISC * size:.1f} mm wide.\n"
         "2. Tape them flat to a wall in even light, with the text at the top.\n"
-        "3. Measure between the CENTRES of the black discs: 120 cm sideways, 80 cm up and down.\n"
+        f"3. Measure between the CENTRES of the black discs: {aside} sideways, {down} up and down.\n"
         "4. The fifth sheet goes exactly in the middle."
     )
     draw.multiline_text((200, 290), text, fill=0, font_size=62, spacing=26)
     x, y, scale = 1754, 1640, 1.1
-    for across, down in ((-1, -1), (1, -1), (-1, 1), (1, 1), (0, 0)):
-        cx, cy = x + across * SPAN[0] / 2 * scale, y + down * SPAN[1] / 2 * scale
+    for across, below in ((-1, -1), (1, -1), (-1, 1), (1, 1), (0, 0)):
+        cx, cy = x + across * SPAN[0] / 2 * scale, y + below * SPAN[1] / 2 * scale
         w, h, r = SHEET[0] / 2 * scale, SHEET[1] / 2 * scale, DISC * scale
         draw.rectangle((cx - w, cy - h, cx + w, cy + h), outline=0, width=5)
         draw.ellipse((cx - r, cy - r, cx + r, cy + r), fill=0)
     left, top = x - SPAN[0] / 2 * scale, y - SPAN[1] / 2 * scale
     draw.line((left, top, left + SPAN[0] * scale, top), fill=110, width=4)
     draw.line((left, top, left, top + SPAN[1] * scale), fill=110, width=4)
-    draw.text((x - 90, top - 85), "120 cm", fill=0, font_size=64)
-    draw.text((left + 30, y - 35), "80 cm", fill=0, font_size=64)
+    draw.text((x - 90, top - 85), aside, fill=0, font_size=64)
+    draw.text((left + 30, y - 35), down, fill=0, font_size=64)
     return page.convert("1")
 
 
-def make(path):
-    from PIL import Image, ImageDraw
-
-    pages = [instructions().resize((7016, 4960))]
+def make(path: Path, paper: str = "a4") -> None:
+    """Writes the instructions and the five sheets. Every paper has the same drawing, larger or smaller."""
     # Printed edges must be finer than the photo's pixels, so draw the shapes at 600 dpi.
     fine = sheet().repeat(2, axis=0).repeat(2, axis=1)
     draw_shapes(fine, 600 / 25.4)
-    plain = Image.fromarray(fine)
+    drawn = Image.fromarray(fine)
+    dots = 600 / PAPERS[paper].size  # for each inch of this paper
+    size = (round(PAPERS[paper].width / 25.4 * dots), round(PAPERS[paper].height / 25.4 * dots))
+    place = ((size[0] - drawn.width) // 2, (size[1] - drawn.height) // 2)
+    pages = [instructions(paper).resize(size)]
     for name in NAMES:
-        page = plain.copy()
-        text = f"cdb camera check: {name.upper()}. Print at 100% (actual size). This side up."
-        ImageDraw.Draw(page).text((240, 40), text, fill=0, font_size=88)
+        page = Image.new("L", size, 255)
+        page.paste(drawn, place)
+        text = f"realdetail, {PAPERS[paper].title}: {name.upper()}. Print at 100% (actual size). This side up."
+        ImageDraw.Draw(page).text((place[0] + 240, max(place[1], 0) + 40), text, fill=0, font_size=88)
         pages.append(page.convert("1"))
-    pages[0].save(path, save_all=True, append_images=pages[1:], resolution=600)
+    pages[0].save(path, save_all=True, append_images=pages[1:], resolution=dots)
+
+
+def greys(path: Path) -> None:
+    """Writes a page of twelve greys, from white to black in equal steps to the eye."""
+    page = Image.new("L", (3508, 2480), 255)
+    draw = ImageDraw.Draw(page)
+    text = "realdetail, grey steps. Print at 100%, without colour or contrast changes. This side up."
+    draw.text((200, 90), text, fill=0, font_size=60)
+    for number in range(12):
+        row, column = divmod(number, 4)
+        x, y = 204 + column * 780, 230 + row * 710
+        bright = 100 - number * 100 / 11
+        draw.rectangle((x, y, x + 760, y + 600), fill=round(grey(bright) * 255), outline=0, width=3)
+        draw.text((x, y + 610), f"{number + 1}: lightness {bright:.0f}", fill=0, font_size=52)
+    page.save(path, resolution=300)
+
+
+def write_all(folder: Path) -> None:
+    """Writes one PDF for each paper size, and the grey steps."""
+    folder.mkdir(parents=True, exist_ok=True)
+    for paper in PAPERS:
+        make(folder / f"sharpness-{paper}.pdf", paper)
+    greys(folder / "grey-steps-a4.pdf")
+
+
+def grey(bright: float) -> float:
+    """The sRGB value, from 0 to 1, of a lightness L* from 0 to 100."""
+    light = ((bright + 16) / 116) ** 3 if bright > 8 else bright / 903.3
+    return light * 12.92 if light <= 0.0031308 else 1.055 * light ** (1 / 2.4) - 0.055
 
 
 def template(radius):
@@ -199,45 +247,6 @@ def has_squares(small, place, scale):
 
     paper = min(light(-20, 1.5), light(20, 1.5))
     return max(light(-95, 12), light(95, 12)) < 0.5 * paper
-
-
-def guide(found, shape, focal, least=NEAR):
-    """What to move so that the camera faces the chart. Empty when it is good enough."""
-    missing = [name for name in NAMES if name not in found]
-    if missing:
-        return [f"these sheets are not clearly visible: {', '.join(missing)}; get all five in the photo"]
-    height, width = shape
-    corner = {name: np.array(found[name]) for name in NAMES}
-    left = np.linalg.norm(corner["top left"] - corner["bottom left"])
-    right = np.linalg.norm(corner["top right"] - corner["bottom right"])
-    above = np.linalg.norm(corner["top left"] - corner["top right"])
-    below = np.linalg.norm(corner["bottom left"] - corner["bottom right"])
-    across, down = (above + below) / 2, (left + right) / 2
-    distance = focal / SENSOR * width / across * SPAN[0]  # mm from the wall
-    advice = []
-    share = across / width
-    if not least <= share <= 0.8:
-        change = distance * (share / FILLED - 1) / 10
-        way = "back from" if change > 0 else "closer to"
-        advice.append(f"move the tripod about {abs(change):.0f} cm {way} the wall")
-    # A side that looks bigger is nearer: the camera looks at the wall from an angle.
-    aside = distance * (left / right - 1) * distance / SPAN[0]
-    if math.degrees(math.atan(abs(aside) / distance)) > ANGLE:
-        way = "right" if aside > 0 else "left"
-        advice.append(f"move the tripod about {abs(aside) / 10:.0f} cm to the {way}, then point at the middle sheet")
-    upward = distance * (above / below - 1) * distance / SPAN[1]
-    if math.degrees(math.atan(abs(upward) / distance)) > ANGLE:
-        way = "Lower" if upward > 0 else "Raise"
-        advice.append(f"{way} the camera about {abs(upward) / 10:.0f} cm, then point at the middle sheet")
-    middle = np.mean([corner[name] for name in NAMES[:4]], axis=0)
-    shift = (middle - (width / 2, height / 2)) / width
-    if not advice and abs(shift[0]) > 0.035:
-        advice.append(f"point the camera slightly more to the {'right' if shift[0] > 0 else 'left'}")
-    if not advice and abs(shift[1]) > 0.03:
-        advice.append(f"point the camera slightly {'down' if shift[1] > 0 else 'up'}")
-    if abs(down / across - SPAN[1] / SPAN[0]) > 0.03:
-        advice.append("check the sheets: the discs must be 120 cm apart sideways and 80 cm up and down")
-    return advice
 
 
 def share(found, green):

@@ -20,13 +20,13 @@ from collections import defaultdict
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
-import chart
 import numpy as np
-import page
-import phone
-import photos
-import sharpness
-from photos import COLUMNS, CURVES, FINISHED, LINES, RAW, REAL, SMALL, VALUES
+
+from realdetail import chart, page, photos, sharpness
+from realdetail.photos import COLUMNS, CURVES, FINISHED, LINES, RAW, REAL, SMALL, VALUES
+from realdetail.raw import exif
+
+DIAGONAL = 43.27  # mm, of the full-frame sensor that "35 mm equivalent" refers to
 
 
 def series(path, folder):
@@ -38,7 +38,7 @@ def lens(path):
     """What the file says: equivalent focal length or 0, name and zoom range of the lens, and the exposure."""
     try:
         if path.suffix.lower() in RAW:
-            tags = phone.exif(path)
+            tags = exif(path)
         else:
             from PIL import Image
             from pillow_heif import register_heif_opener
@@ -56,7 +56,7 @@ def lens(path):
             "iso": int((speed[0] if isinstance(speed, tuple) else speed) or 0),
         }
         return float(found[0] if isinstance(found, tuple) else found or 0), name, reach, shot
-    except (OSError, SyntaxError, TypeError, ValueError, ZeroDivisionError):
+    except OSError, SyntaxError, TypeError, ValueError, ZeroDivisionError:
         return 0.0, "", [], {"seconds": 0, "aperture": 0, "iso": 0}
 
 
@@ -81,7 +81,7 @@ def grouped(results, distance):
     """Photos with the same camera, lens, kind, size and focal length."""
     groups = defaultdict(list)
     for item in sorted(results, key=lambda r: str(r["path"])):
-        focal = focal_length(item["stated"], phone.DIAGONAL * distance / item["seen"], item["lenses"])
+        focal = focal_length(item["stated"], DIAGONAL * distance / item["seen"], item["lenses"])
         for key in groups:
             same = key[:3] == (item["cam"], item["kind"], round(item["megapixels"])) and key[4] == item["series"]
             if same and abs(focal / key[3] - 1) < 0.05:
@@ -93,7 +93,7 @@ def grouped(results, distance):
     return groups
 
 
-NOT_MEASURING = ("check.py", "cameras.py", "selftest.py", "simulate.py")  # changes to these keep the remembered results
+NOT_MEASURING = ("__init__.py", "cameras.py", "main.py", "site.py")  # changes to these keep the remembered results
 
 
 def known(job, *paths):
@@ -172,7 +172,9 @@ def report(folder, distance):
         start = ["camera", "lens", "series", "kind", "megapixels", "focal", "photos", "spread", "scale"]
         writer.writerow([*start[:-2], "spread %", "px/mm", "seconds", "aperture", "iso", *VALUES.values()])
         for r in rows:
-            writer.writerow([*(r[name] for name in start), *r["shot"].values(), *(r["values"].get(name) for name in VALUES)])
+            writer.writerow(
+                [*(r[name] for name in start), *r["shot"].values(), *(r["values"].get(name) for name in VALUES)]
+            )
     return text
 
 

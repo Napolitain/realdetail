@@ -2,7 +2,7 @@
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Camera sharpness test</title>
-<meta name="claude:search" content="Side-by-side test of cameras and phones on one printed chart. Pick a focal length and RAW or finished photos to compare real detail, sharpening, texture, noise, colours and lens faults, with close-ups and full tables. A lab-style camera comparison report.">
+<meta name="description" content="Side-by-side test of cameras and phones on one printed chart. Pick a focal length and RAW or finished photos to compare real detail, sharpening, texture, noise, colours and lens faults, with close-ups and full tables. A lab-style camera comparison report.">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@75..125,400..800&display=swap">
 <style>
 :root{color-scheme:light dark;--bg:light-dark(#fff,#191919);--ink:light-dark(#191919,#efefef);--soft:light-dark(#5c5c5c,#a6a6a6);
@@ -193,7 +193,7 @@ function views(){
    box.addEventListener('click',()=>f.classList.toggle('big'));k=cards[c.id]={a,b,text,tag,f}}
   if(k.id!==c.r.id){k.id=c.r.id;k.a.src=c.r.view.whole;k.b.src=c.r.view.sheet}
   // The part of the photo that is seen: as close to the middle sheet as the photo's borders allow.
-  const[x0,y0,W,H]=c.r.view.wholeAt,wide=W*(c.r.focal>state.mm*NEAR?c.r.focal/state.mm:c.k),tall=wide*H/W,
+  const[x0,y0,W,H]=c.r.view.photo??c.r.view.wholeAt,wide=W*(c.r.focal>state.mm*NEAR?c.r.focal/state.mm:c.k),tall=wide*H/W,
    mid=(from,size,seen)=>seen<size?Math.min(from+size-seen/2,Math.max(from+seen/2,0)):from+size/2,cx=mid(x0,W,wide),cy=mid(y0,H,tall);
   k.f.firstChild.style.aspectRatio=W/H;
   for(const[n,[x,y,w,h]]of[[k.a,c.r.view.wholeAt],[k.b,c.r.view.sheetAt]])n.style.cssText=`left:${((x-cx)/wide+.5)*100}%;top:${((y-cy)/tall+.5)*100}%;width:${w/wide*100}%;height:${h/tall*100}%`;

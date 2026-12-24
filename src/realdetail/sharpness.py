@@ -5,12 +5,12 @@ their contrast. Only green pixels are used, undeveloped and unsharpened.
 """
 
 import numpy as np
-from chart import EDGE, NAMES, SENSOR, SPAN, SQUARE, TILT
 from scipy import ndimage
+
+from realdetail.chart import EDGE, NAMES, SPAN, SQUARE, TILT
 
 STEP = 0.25  # pixels between points of the combined edge
 GRID = np.linspace(0, 0.5, 65)  # cycles per pixel, for whole curves
-GREEN = 0.00055  # mm, wavelength
 
 
 def edge_mtf50(values, along, across, details=None):
@@ -40,7 +40,7 @@ def edge_mtf50(values, along, across, details=None):
             shift = float((slope * places).sum() / slope.sum())
             middle = float(along[part].mean())
             points.append((middle, np.polyval(centre, middle) + shift))
-        centre = np.polyfit(*np.transpose(points), degree)
+        centre = np.polyfit([at for at, _ in points], [shift for _, shift in points], degree)
     offset = across - np.polyval(centre, along)
     near = np.abs(offset) < reach * 0.7
     step = STEP
@@ -61,7 +61,7 @@ def edge_mtf50(values, along, across, details=None):
     # Averaging into steps and taking differences blur a little: undo that.
     contrast = spectrum / spectrum[0] / np.maximum(np.sinc(cycles * step) ** 2, 0.1)
     below = int(np.argmax(contrast < 0.5))
-    if not 0 < below or cycles[below] > 1.2:
+    if not below > 0 or cycles[below] > 1.2:
         return None
     if details is not None:
         faint = int(np.argmax(contrast < 0.1))
@@ -72,14 +72,16 @@ def edge_mtf50(values, along, across, details=None):
         plain = float(np.median(np.concatenate([levels[-8:]])))
         smooth = ndimage.uniform_filter1d(levels, 3)
         over = max(float(smooth.max()) - plain, 0.0)
-        details.append({
-            "curve": np.interp(GRID, cycles, contrast),
-            "halo": float((smooth > plain + over / 2)[places > peak].sum()) * step,
-            "peak": float(contrast[top]),
-            "fine": fine,
-            "peaked": float(cycles[half]),
-            "overshoot": over,
-        })
+        details.append(
+            {
+                "curve": np.interp(GRID, cycles, contrast),
+                "halo": float((smooth > plain + over / 2)[places > peak].sum()) * step,
+                "peak": float(contrast[top]),
+                "fine": fine,
+                "peaked": float(cycles[half]),
+                "overshoot": over,
+            }
+        )
     high, low = contrast[below - 1], contrast[below]
     return float(cycles[below - 1] + (high - 0.5) / (high - low) * (cycles[1] - cycles[0]))
 
@@ -173,7 +175,7 @@ def layout(raw, found):
     return corner, float(np.hypot(*along)) / SPAN[0], along / np.hypot(*along)
 
 
-def measure(raw, found, sensor=SENSOR, details=None):
+def measure(raw, found, sensor=1, details=None):
     """MTF50 at each sheet: {name: (sideways, up and down)} in line pairs per mm."""
     per_mm = raw.shape[1] / sensor
     corner, scale, along = layout(raw, found)
@@ -190,12 +192,3 @@ def measure(raw, found, sensor=SENSOR, details=None):
         if min(map(len, sides)) >= 2:
             results[name] = tuple(float(np.median(side)) * per_mm for side in sides)
     return results
-
-
-def limit(aperture, width, sensor=SENSOR):
-    """MTF50 of a perfect lens on this sensor: only diffraction and the size of a pixel."""
-    per_mm = width / sensor
-    lines = np.linspace(1, 1200, 12000)
-    x = np.minimum(lines * GREEN * float(aperture), 1)
-    contrast = 2 / np.pi * (np.arccos(x) - x * np.sqrt(1 - x**2)) * np.abs(np.sinc(lines / per_mm))
-    return float(lines[np.argmax(contrast < 0.5)])

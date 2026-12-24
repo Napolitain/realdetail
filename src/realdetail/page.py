@@ -3,8 +3,9 @@
 import base64
 import io
 
-import chart
 import numpy as np
+
+from realdetail import chart
 
 PIECE = (-125, -62, 70, 46)  # mm from the middle of the sheet: left, top, width, height
 DOTS = 6  # of the pictures on the page, for each mm
@@ -31,7 +32,7 @@ def piece(raw, place, scale):
     part = (slice(max(y, 0), y + round(height * scale)), slice(max(x, 0), x + round(width * scale)))
     image = getattr(raw, "colours", None)
     if image is None:
-        from photos import filled_green
+        from realdetail.photos import filled_green
 
         whole = getattr(raw, "green", None)
         # Start on an even pixel, so that the colours of the mosaic keep their places.
@@ -60,7 +61,7 @@ def view(raw, place, scale):
     height, width = raw.shape
     image = getattr(raw, "colours", None)
     if image is None:
-        from photos import filled_green
+        from realdetail.photos import filled_green
 
         whole = getattr(raw, "green", None)
         image = filled_green(np.asarray(raw)) if whole is None else np.asarray(whole)
@@ -77,5 +78,7 @@ def view(raw, place, scale):
         "whole": picture(image[:height:step, :width:step], 1500, round(height * small)),
         "sheet": picture(image[top:low, left:right], round((right - left) * less), round((low - top) * less)),
         "wholeAt": [float(v) for v in (-x / scale, -y / scale, width / scale, height / scale)],
-        "sheetAt": [float(v) for v in ((left - x) / scale, (top - y) / scale, (right - left) / scale, (low - top) / scale)],
+        "sheetAt": [
+            float(v) for v in ((left - x) / scale, (top - y) / scale, (right - left) / scale, (low - top) / scale)
+        ],
     }

@@ -1,0 +1,33 @@
+"""The command line of realdetail."""
+
+import argparse
+from pathlib import Path
+
+from realdetail import cameras, chart, site
+
+
+def main(arguments: list[str] | None = None) -> int:
+    """Runs one command."""
+    parser = argparse.ArgumentParser(prog="realdetail", description="Lab-style camera tests from a printed chart.")
+    commands = parser.add_subparsers(dest="command", required=True)
+    printed = commands.add_parser("charts", help="write all charts to print, as PDF files")
+    printed.add_argument("folder", type=Path)
+    folder = commands.add_parser("measure", help="measure chart photos, one folder for each camera")
+    folder.add_argument("folder", type=Path)
+    folder.add_argument("--distance", type=float, default=2210, help="mm from the lens to the wall")
+    folder.add_argument("--paper", choices=chart.PAPERS, default="a4", help="size of the printed sheets")
+    web = commands.add_parser("site", help="build the public website of a measured folder, without private data")
+    web.add_argument("folder", type=Path)
+    web.add_argument("out", type=Path)
+    options = parser.parse_args(arguments)
+    if options.command == "charts":
+        chart.write_all(options.folder.expanduser())
+        print(f"Wrote the charts to {options.folder}")
+    elif options.command == "site":
+        sizes = site.build(options.folder.expanduser(), options.out.expanduser())
+        print(f"Wrote {len(sizes)} files, {sum(sizes.values()) / 1e6:.1f} MB, to {options.out}")
+    else:
+        # The program counts in mm of the A4 chart.
+        distance = options.distance / chart.PAPERS[options.paper].size
+        print(cameras.report(options.folder.expanduser(), distance))
+    return 0

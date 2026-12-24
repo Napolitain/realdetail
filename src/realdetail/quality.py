@@ -1,9 +1,12 @@
 """Whether a photo's detail is real: curves, halos, colours and noise, from chart photos."""
 
 import numpy as np
-from extras import FAIR, PAPER
 from scipy import ndimage
-from sharpness import GRID, layout
+
+from realdetail.sharpness import GRID, layout
+
+FAIR = 8e6  # pixels: grain is given as if every photo had this many
+PAPER = 0.4  # brightness of white paper that grain is given for
 
 
 def texture_curves(cross, plain, own, filled):
