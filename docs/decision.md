@@ -68,6 +68,8 @@ and are the owner's to correct.
 | 2026-12-24 | realdetail depends on cdb, never the other way round. | Two repositories that need each other are confusing. | High |
 | 2026-12-24 | cdb keeps its own health and sharpness checks, even if some code is there twice. A test here compares both copies. | A bug fixed in one copy would stay in the other. Why cdb keeps them: not given. | Medium |
 | 2026-12-23 | Never change camera firmware, or do anything that could break a camera. | It may break the camera for good. | High: "strictly forbidden" |
+| 2026-12-24 | Measure again only if the algorithm or the photo changed. The code that counts is found from the imports, and some remembered values are checked in each run. | "Caching is always good and extremely risky!" | Not stated |
+| 2026-12-24 | Updating the websites is a thin skill, `update-site`. Its code is in the repository. | Reason not given. | Medium: "i kind of agree" |
 
 ## Replaced
 
