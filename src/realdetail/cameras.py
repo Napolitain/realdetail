@@ -7,7 +7,8 @@ camera with one real lens. On a camera that "changes lenses", each lens that its
 chosen from a menu on the page. Cameras without photos are listed as still to come.
 FOLDER/notes.md may hold remarks, one on each line starting with "- ". FOLDER/light.json may give
 the light on the wall in lux, for everything or for some folders: {"": 80, "a
-camera/jpeg-outside": 20000}.
+camera/jpeg-outside": 20000}. The name of a group instead of a number, such as "50-150 lux", decides
+the group of light, whatever the photos say.
 
 Changing this file keeps the remembered measurements, because photos.py does the measuring.
 """
@@ -27,6 +28,8 @@ from typing import NamedTuple, cast
 import numpy as np
 
 from realdetail import chart, page, photos, sharpness
+from realdetail.fair import ALIKE, Placement, best, error
+from realdetail.fair import typical as typical_error
 from realdetail.photos import COLUMNS, CURVES, FINISHED, LINES, RAW, REAL, SMALL, VALUES
 from realdetail.raw import number
 from realdetail.raw import tags as tags_of
@@ -59,6 +62,7 @@ class Key(NamedTuple):
     megapixels: int
     focal: float
     series: str
+    light: str
 
 
 class Failure(NamedTuple):
@@ -106,7 +110,13 @@ def focal_length(written: float, seen: float, lenses: Sequence[float] = ()) -> f
     return next((mm for mm in lenses if abs(mm / seen - 1) < 0.04), seen)
 
 
-def lux_of(path: Path, light: Mapping[str, float]) -> float | None:
+def typed_light(folder: Path) -> dict[str, float | str]:
+    """What the person wrote in light.json: lux, or the name of a group of light."""
+    file = folder / "light.json"
+    return cast("dict[str, float | str]", json.loads(file.read_text())) if file.exists() else {}
+
+
+def lux_of[T](path: Path, light: Mapping[str, T]) -> T | None:
     """The light of the longest folder in `light` that holds the photo, or None."""
     fits = [folder for folder in light if not folder or path.is_relative_to(folder)]
     return light[max(fits, key=len)] if fits else None
@@ -118,12 +128,15 @@ def grouped(results: list[Item], distance: float) -> dict[Key, list[Item]]:
     for item in sorted(results, key=lambda r: str(r["path"])):
         focal = focal_length(item["stated"], DIAGONAL * distance / item["seen"], item["lenses"])
         for key in groups:
-            same = key[:3] == (item["cam"], item["kind"], round(item["megapixels"])) and key[4] == item["series"]
+            same = key[:3] == (item["cam"], item["kind"], round(item["megapixels"])) and key[4:] == (
+                item["series"],
+                item["place"].group,
+            )
             if same and abs(focal / key[3] - 1) < 0.05:
                 groups[key].append(item)
                 break
         else:
-            new = Key(item["cam"], item["kind"], round(item["megapixels"]), focal, item["series"])
+            new = Key(item["cam"], item["kind"], round(item["megapixels"]), focal, item["series"], item["place"].group)
             groups[new].append(item)
     return groups
 
@@ -133,6 +146,7 @@ NOT_MEASURING = (
     "cameras.py",
     "check.py",
     "conditions.py",
+    "fair.py",
     "light.py",
     "main.py",
     "session.py",
@@ -181,69 +195,48 @@ def workers(files: list[Path]) -> int:
     return 4
 
 
-def report(folder: Path, distance: float, lights: Mapping[str, tuple[str, float | None]] | None = None) -> str:
+def report(folder: Path, distance: float, places: Mapping[str, Placement] | None = None) -> str:
     """Measures everything in `folder`, and writes report.html, report.md and all-values.csv there.
 
-    `lights` has the group and the lux of each photo. Photos of different groups are never compared: the
-    group with the most photos is reported in `folder`, and each other one in a folder of its own.
+    `places` has the light and the place of each photo. Photos in different groups of light are never
+    compared: they get rows of their own, and the page shows one group at a time.
     """
     names = known_cameras(folder)
-    lamps = folder / "light.json"
-    light = cast("dict[str, float]", json.loads(lamps.read_text())) if lamps.exists() else {}
+    typed = typed_light(folder)
     files = [p for p in sorted(folder.rglob("*")) if p.suffix.lower() in RAW | FINISHED]
     with ProcessPoolExecutor(max_workers=workers(files)) as pool:
-        results = list(pool.map(functools.partial(known, "measure", photos.measure), files))
-        good = [described(result, folder, names, light) for result in results if not isinstance(result, Unmeasured)]
-        by_light = apart(good, folder, lights or {})
-        problems = [failure for result in results if (failure := failed(result, folder)) is not None]
-        texts = [
-            compare(items, problems, folder, out, distance, names, pool) for out, items in by_light.items() if items
+        measured = pool.map(functools.partial(known, "measure", photos.measure), files)
+        results = [trusted(result, folder, places) for result in measured]
+        good = [
+            described(result, folder, names, typed, places or {})
+            for result in results
+            if not isinstance(result, Unmeasured)
         ]
-    return "\n".join(texts)
-
-
-def apart(good: list[Item], folder: Path, lights: Mapping[str, tuple[str, float | None]]) -> dict[Path, list[Item]]:
-    """The photos of each group of light, by the folder for its report. The largest group comes first."""
-    groups: dict[str, list[Item]] = defaultdict(list)
-    known_groups = {name for name, _ in lights.values()}
-    other = known_groups.pop() if len(known_groups) == 1 else "unknown light"
-    for item in good:
-        name, about = lights.get(str(item["path"].relative_to(folder)), (other, None))
-        item["lux"] = item["lux"] or about
-        groups[name].append(item)
-    order = sorted(groups, key=lambda name: -len(groups[name]))
-    return {folder / name.replace(" ", "-") if at else folder: groups[name] for at, name in enumerate(order)}
-
-
-def compare(
-    good: list[Item],
-    problems: list[Failure],
-    folder: Path,
-    out: Path,
-    distance: float,
-    names: dict[str, Known],
-    pool: ProcessPoolExecutor,
-) -> str:
-    """Writes the report of photos taken in similar light to the folder `out`."""
-    out.mkdir(exist_ok=True)
-    groups = sorted(grouped(good, distance).items(), key=lambda g: (g[0][1], g[0][3] // 4, g[0][0], g[0][2]))
-    noise: Callable[..., Noise | None] = functools.partial(known, "noise_of", photos.noise_of)
-    pairs = {
-        key: pool.submit(noise, *(i["path"] for i in items[-2:]))
-        for key, items in groups
-        if len(items) > 1 and items[-1]["values"]
-    }
-    grains = {key: job.result() for key, job in pairs.items()}
-    rows = [row(key, items, grains.get(key)) for key, items in groups]
+        groups = sorted(grouped(good, distance).items(), key=lambda g: (g[0][1], g[0][3] // 4, g[0][0], g[0][2]))
+        fair = {key: [items[at] for at in best([error(item["place"]) for item in items])] for key, items in groups}
+        noise: Callable[..., Noise | None] = functools.partial(known, "noise_of", photos.noise_of)
+        pairs = {
+            key: pool.submit(noise, *(i["path"] for i in items[-2:]))
+            for key, items in fair.items()
+            if len(items) > 1 and items[-1]["values"]
+        }
+        grains = {key: job.result() for key, job in pairs.items()}
+    rows = [row(key, fair[key], grains.get(key)) for key, _ in groups]
+    for r, (_, items) in zip(rows, groups, strict=True):
+        r["left"] = len(items) - r["photos"]
+    problems = [failure for result in results if (failure := failed(result, folder)) is not None]
     for r in rows:
         r["doubt"], r["limit"] = doubtful(r), [n for n in SHARPNESS if at_limit(r, n)]
-    write(folder, out, rows, problems, COLUMNS | REAL, names)
+        r["aside"] = any(better_placed(other, r) for other in rows)
+    write(folder, rows, problems, COLUMNS | REAL, names)
     rows = [r for r in rows if r["values"]["centre"] is not None or r["values"]["real"] is not None]
-    text = "\n".join(document(rows, problems, folder))
-    (out / "report.md").write_text(text)
-    with (out / "all-values.csv").open("w", newline="") as file:
+    lights = sorted({r["light"] for r in rows}, key=lambda name: -sum(r["light"] == name for r in rows))
+    texts = [document([r for r in rows if r["light"] == name], problems, folder, name) for name in lights]
+    text = "\n".join(line for lines in texts or [document([], problems, folder, "")] for line in lines)
+    (folder / "report.md").write_text(text)
+    with (folder / "all-values.csv").open("w", newline="") as file:
         writer = csv.writer(file)
-        start = ["camera", "lens", "series", "kind", "megapixels", "focal", "photos", "spread", "scale"]
+        start = ["camera", "lens", "series", "light", "kind", "megapixels", "focal", "photos", "spread", "scale"]
         writer.writerow([*start[:-2], "spread %", "px/mm", "seconds", "aperture", "iso", *VALUES.values()])
         for r in rows:
             plain: dict[str, object] = dict(r)
@@ -251,6 +244,24 @@ def compare(
                 [*(plain[name] for name in start), *r["shot"].values(), *(r["values"].get(name) for name in VALUES)]
             )
     return text
+
+
+def trusted(
+    result: Measured | Unmeasured, folder: Path, places: Mapping[str, Placement] | None
+) -> Measured | Unmeasured:
+    """The result, unless the setup shows that something else was taken for the middle sheet."""
+    if isinstance(result, Unmeasured) or places is None or str(result["path"].relative_to(folder)) in places:
+        return result
+    return Unmeasured(result["path"], "the middle sheet is not all in view")
+
+
+def better_placed(other: Row, r: Row) -> bool:
+    """Whether another row shows the same lens at the same zoom, and was placed clearly better."""
+    same = all(other[name] == r[name] for name in ("cam", "kind", "light")) and (
+        other["shot"]["aperture"] == r["shot"]["aperture"]
+    )
+    measured = other["values"].get("real") is not None or r["values"].get("real") is None
+    return same and measured and abs(other["focal"] / r["focal"] - 1) < 0.05 and r["off"] > other["off"] + ALIKE
 
 
 def unstable(items: Sequence[Taken], score: str) -> bool:
@@ -264,13 +275,22 @@ def unstable(items: Sequence[Taken], score: str) -> bool:
     return len(typical) > 1 and max(typical) / min(typical) - 1 > STABLE
 
 
-def described(result: Measured, folder: Path, names: dict[str, Known], light: dict[str, float]) -> Item:
+def described(
+    result: Measured,
+    folder: Path,
+    names: dict[str, Known],
+    typed: Mapping[str, float | str],
+    places: Mapping[str, Placement],
+) -> Item:
     """A measured photo, with what its file and its folders say."""
     path = result["path"]
     camera = path.relative_to(folder).parts[0]
     stated, glass, reach, shot = lens(path)
     about = names.get(camera, {})
     lenses = about.get("lenses")
+    inside = path.relative_to(folder)
+    place = places.get(str(inside)) or Placement("unknown light")
+    said = lux_of(inside, typed)
     return {
         **result,
         "camera": camera,
@@ -279,7 +299,8 @@ def described(result: Measured, folder: Path, names: dict[str, Known], light: di
         "lens": glass,
         "reach": reach,
         "shot": shot,
-        "lux": lux_of(path.relative_to(folder), light),
+        "lux": float(said) if isinstance(said, (int, float)) else place.lux,
+        "place": place,
         "lenses": lenses if isinstance(lenses, list) else [],
         # On a camera that changes lenses, every lens is compared on its own.
         "cam": f"{camera} {glass or 'unknown lens'}" if about.get("changes lenses", False) else camera,
@@ -301,7 +322,8 @@ def corner_views(items: Sequence[Pictured]) -> list[str] | None:
 
 
 def row(key: Key, items: list[Item], grain: Noise | None) -> Row:
-    cam, kind, megapixels, focal, series_name = key
+    cam, kind, megapixels, focal, series_name, light = key
+    angles = [item["place"].angle for item in items if item["place"].angle is not None]
     values: Values = {}
     for name in VALUES:
         known = [value for item in items if (value := item["values"].get(name)) is not None]
@@ -335,6 +357,11 @@ def row(key: Key, items: list[Item], grain: Noise | None) -> Row:
         "corners": corner_views([typical, *items]),
         "shot": typical["shot"],
         "lux": typical["lux"],
+        "light": light,
+        "angle": round(float(np.median(angles)), 1) if angles else None,
+        "off": typical_error([error(item["place"]) for item in items]),
+        "left": 0,
+        "aside": False,
         "view": typical["view"],
         "hung": typical.get("hung"),
         "lines": typical["lines"],
@@ -411,8 +438,13 @@ def processing(rows: list[Row]) -> list[str]:
     return [f"| mm | Camera | {titles} |", "|---" * (len(names) + 2) + "|", *lines, ""]
 
 
-def document(rows: list[Row], problems: list[Failure], folder: Path) -> list[str]:
-    lines = ["# Camera comparison", "", "Sharpness is in LW/PH (line widths per picture height): higher is better.", ""]
+def document(rows: list[Row], problems: list[Failure], folder: Path, light: str) -> list[str]:
+    lines = [
+        f"# Camera comparison: {light}" if light else "# Camera comparison",
+        "",
+        "Sharpness is in LW/PH (line widths per picture height): higher is better.",
+        "",
+    ]
     for kind, title in (
         ("RAW", "RAW: lens and sensor"),
         ("finished", "Finished photos (HEIF or JPEG): everything the camera does"),
@@ -445,6 +477,7 @@ def document(rows: list[Row], problems: list[Failure], folder: Path) -> list[str
         "- Grain: noise of the plain wall, for equal size and brightness. *: smoothed by software.",
         "- Blotches: 1 is fine grain; higher means that noise was smeared into larger spots.",
         "- Corners are those of the chart, not always of the photo. Dark corners include uneven light on the wall.",
+        "- Only the photos with the best angle and distance of a series count, however sharp the others are.",
         "- (?): uncertain, because the chart was small, there was one photo, or the photos differ by over 15%.",
         "- Finished photos have unknown contrast curves, so their numbers are less exact than those of RAW files.",
     ]
@@ -483,13 +516,12 @@ def lines_of(rows: list[Row], names: dict[str, Known]) -> Iterator[Line]:
 
 def write(
     folder: Path,
-    out: Path,
     rows: list[Row],
     problems: list[Failure],
     titles: dict[str, str],
     names: dict[str, Known],
 ) -> None:
-    """Writes report.html to `out`, with the remarks in `folder`."""
+    """Writes report.html."""
     file = folder / "notes.md"
     notes = [line[2:] for line in file.read_text().splitlines() if line[:2] == "- "] if file.exists() else []
     data: Report = {
@@ -503,4 +535,4 @@ def write(
     }
     text = json.dumps(data, ensure_ascii=False, default=float).replace("<", "\\u003c")
     template = Path(__file__).with_name("page.html").read_text()
-    (out / "report.html").write_text(template.replace("/*DATA*/null", text))
+    (folder / "report.html").write_text(template.replace("/*DATA*/null", text))

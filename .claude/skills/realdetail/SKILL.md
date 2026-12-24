@@ -56,7 +56,9 @@ description: Runs lab-style camera tests from photos of a printed chart and buil
 - Lux is worked out from the exposure, as the median of the cameras. One camera alone can be wrong by a
   factor of 3: use `--light-from` with an earlier test of several cameras. If `setup` says that a light
   is in no group, ask the person, and write the answer into `light.json`.
-- Never compare photos from different light groups. `measure` reports each group apart.
+- Never compare photos from different light groups. The page has a menu for them. If the person wants
+  another group, write its name into `light.json`, such as `"50-150 lux"`.
+- Never choose a photo because it is sharper. Angle and distance decide, as in `fair.py`.
 
 ## Publishing
 

@@ -49,18 +49,23 @@ def main(arguments: list[str] | None = None) -> int:
         return setup(options.folder.expanduser(), options.distance, options.paper, options.light_from)[0]
     else:
         path = options.folder.expanduser()
-        # The setup comes first, because photos taken in different light are reported apart.
+        # The setup comes first: it tells the light, and which photos were taken from the right place.
         code, found = setup(path, options.distance, options.paper, options.light_from)
-        lights = {photo: (one.group, one.lux) for one in found.sessions for photo in one.photos} if found else {}
         # The program counts in mm of the A4 chart.
-        print(cameras.report(path, options.distance / chart.PAPERS[options.paper].size, lights))
+        print(
+            cameras.report(path, options.distance / chart.PAPERS[options.paper].size, found.photos if found else None)
+        )
         return code
     return 0
 
 
 def setup(folder: Path, distance: float, paper: str, earlier: Path | None) -> tuple[int, conditions.Setup | None]:
     """Writes how a test was set up, and prints what may have been wrong."""
-    found = conditions.write(folder, distance, paper, earlier.expanduser() if earlier is not None else None)
+    try:
+        found = conditions.write(folder, distance, paper, earlier.expanduser() if earlier is not None else None)
+    except ValueError as wrong:
+        print(wrong)
+        return 1, None
     if found is None:
         print("no photo shows the chart, so nothing is known about the setup")
         return 1, None

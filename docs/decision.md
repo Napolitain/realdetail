@@ -21,6 +21,8 @@ and are the owner's to correct.
 | 2026-12-24 | 5 photos in 1 round by default. 5 in 2 rounds, or 3 in 2, are the alternatives. | Reason not given; speed matters. | High |
 | 2026-12-24 | Slow down if the phone skips its processing. | Photos taken as a burst are worse. | High |
 | 2026-12-24 | Remove the photos of a test from the phone after comparing the copies. | They are only needed on the computer. | High |
+| 2026-12-24 | Show the median of the photos with the best angle, distance and setup. Use a bad one only if there is no other. | It is more fair and neutral: a sharper photo from a high angle, or from nearer, "can be big cheating". | Not stated |
+| 2026-12-24 | The group of light can be chosen on the page, and set by hand. | Each group shows different results. | "I think" |
 | 2026-12-24 | Never compare tests in different light: 5 to 10, 50 to 150, and 1,000 to 100,000 lux are groups of their own. | "Those are different scenarios." | Not stated |
 | 2026-12-24 | The median lux of a session decides its group, not a typed value. | There is no light meter yet. | Not stated |
 | 2026-12-24 | Identify sessions: from when a device is put in place. | Within one, angle and distance should hardly change, except a little on a Sony, whose zoom is turned by hand. | Not stated |

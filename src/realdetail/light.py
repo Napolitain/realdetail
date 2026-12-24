@@ -82,6 +82,15 @@ def corrections(photos: Iterable[tuple[str, Seen]], about: float) -> dict[str, f
     return {name: round(value / about, 3) for name, value in sorted(found.items()) if value is not None}
 
 
+def named(text: str) -> str:
+    """The group that the person means, such as "50-150"."""
+    plain = "".join(text.lower().replace("lux", "").replace("\N{EN DASH}", "-").replace(",", "").split())
+    for low, high in GROUPS:
+        if plain == f"{low}-{high}":
+            return f"{low}-{high} lux"
+    raise ValueError(f"light.json: {text} is none of {', '.join(f'{low}-{high} lux' for low, high in GROUPS)}")
+
+
 def within(value: float) -> str | None:
     """The name of the group that holds this light, or None between groups."""
     return next((f"{low}-{high} lux" for low, high in GROUPS if low <= value <= high), None)

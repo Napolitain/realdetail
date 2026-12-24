@@ -21,7 +21,24 @@ from realdetail.shapes import Point, Report, Row
 
 ROW = (
     *("cam", "camera", "lens", "reach", "series", "kind", "megapixels", "focal", "photos", "spread"),
-    *("scale", "smoothed", "range", "unstable", "shot", "lux", "lines", "curves", "values", "doubt", "limit"),
+    *(
+        "scale",
+        "smoothed",
+        "range",
+        "unstable",
+        "shot",
+        "lux",
+        "light",
+        "angle",
+        "off",
+        "left",
+        "aside",
+        "lines",
+        "curves",
+        "values",
+        "doubt",
+        "limit",
+    ),
 )
 # What may be seen, in mm from the middle: the five sheets and a narrow border.
 SEEN, SEEN_BOARD = (

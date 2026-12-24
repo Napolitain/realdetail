@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pytest
 
-from realdetail import cameras, conditions, light, main, sessions
+from realdetail import conditions, light, main, sessions
 from realdetail.shapes import Shot
 from realdetail.sheet import Stand
 from realdetail.stance import Seen
@@ -128,15 +128,29 @@ def test_measuring_needs_a_known_earlier_test(tmp_path: Path) -> None:
         main.main(["setup", str(tmp_path), "--light-from", str(tmp_path)])
 
 
-def test_reports_never_mix_lights(tmp_path: Path) -> None:
-    items = [{"path": tmp_path / "a" / f"{at}.jpg", "lux": None} for at in range(4)]
-    lights = {"a/0.jpg": ("5-10 lux", 7.0), "a/1.jpg": ("50-150 lux", 90.0), "a/2.jpg": ("50-150 lux", 90.0)}
-    found = cameras.apart(items, tmp_path, lights)  # ty: ignore[invalid-argument-type]
-    assert {out.name: [item["path"].name for item in some] for out, some in found.items()} == {
-        tmp_path.name: ["1.jpg", "2.jpg"],
-        "5-10-lux": ["0.jpg"],
-        "unknown-light": ["3.jpg"],
+@pytest.mark.parametrize("text", ["5-10", "5-10 lux", " 5\N{EN DASH}10 Lux"])
+def test_a_chosen_group_wins_over_the_photos(text: str) -> None:
+    photos = [photo(at, camera) for at, camera in enumerate("abc")]
+    setup = conditions.work_out(photos, FOLDER, 2210, 1.0, {"": 80, "a": text})
+    assert {name: place.group for name, place in setup.photos.items()} == {
+        "a/raw/0000.dng": "5-10 lux",
+        "b/raw/0001.dng": "50-150 lux",
+        "c/raw/0002.dng": "50-150 lux",
     }
-    assert items[0]["lux"] == 7.0
-    del lights["a/0.jpg"]
-    assert list(cameras.apart(items, tmp_path, lights)) == [tmp_path]  # ty: ignore[invalid-argument-type]
+
+
+def test_an_unknown_group_is_explained() -> None:
+    with pytest.raises(ValueError, match="60-70 is none of 5-10 lux, 50-150 lux, 1000-100000 lux"):
+        conditions.work_out([photo(0)], FOLDER, 2210, 1.0, {"": "60-70"})
+
+
+def test_photos_know_how_they_were_placed() -> None:
+    aside = Stand((0.07 / 2210, 0.0), (0.0, 0.0), 0.0)
+    photos = [photo(0)._replace(stand=aside), photo(1)._replace(stand=None)]
+    photos += [photo(90, "near")._replace(width=43.27 * 1900 / 35), photo(95, "cropped")._replace(width=1300.0)]
+    found = conditions.work_out(photos, FOLDER, 2210, 1.0, {}).photos
+    near("angle", found["phone/raw/0000.dng"].angle, 4.0, 0.05)
+    # The other photo of the session tells the angle.
+    near("same session", found["phone/raw/0001.dng"].angle, 4.0, 0.05)
+    near("nearer", found["near/raw/0090.dng"].away, 0.14, 0.001)
+    assert found["cropped/raw/0095.dng"].away is None

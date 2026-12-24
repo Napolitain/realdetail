@@ -29,7 +29,8 @@ from typing import cast
 import numpy as np
 
 from realdetail import chart, light, sessions, settings
-from realdetail.cameras import DIAGONAL, known, known_cameras, lux_of, series, workers
+from realdetail.cameras import DIAGONAL, known, known_cameras, lux_of, series, typed_light, workers
+from realdetail.fair import ANGLED, AWAY, Placement
 from realdetail.light import CLIPPED, lux, middle
 from realdetail.photos import FINISHED, RAW
 from realdetail.shapes import Point
@@ -40,8 +41,7 @@ MISREAD = 1.5  # times the distance that a file may suggest
 SLOW = 1 / 20  # seconds; slower photos were blurred by small shakes
 TURNED = 1.0  # degrees between a camera and the others
 LENS = 1.0  # degrees that a lens can add if only the middle sheet is in view
-ANGLED = 3.0  # degrees from straight in front
-AWAY = 0.08  # of the distance, between a camera and the others
+CROPPED = 0.25  # of the distance: this far off, a photo was cropped instead of taken from nearer
 UNEVEN = 0.3  # stops between two sides of the chart
 DRIFT = 0.15  # change of the light seen by one camera
 ENOUGH = 5  # photos of one step
@@ -107,6 +107,7 @@ class Setup:
     times: list[str]
     lights: list[Lit]
     sessions: list[Placed]
+    photos: dict[str, Placement]
     lenses: dict[str, float]  # how many times too bright each lens says it is
     steps: list[Step]
     doubts: list[str]
@@ -250,27 +251,33 @@ def misread(one: Seen, distance: float, size: float) -> bool:
 def placed(
     named: Sequence[tuple[str, Seen]],
     folder: Path,
-    typed: dict[str, float],
+    typed: Mapping[str, float | str],
     known_errors: Mapping[str, float],
     fixed: Collection[str],
 ) -> tuple[list[Placed], list[Lit]]:
     """The sessions of all cameras, and the different lights they were taken in."""
+    apart: dict[tuple[str, str], list[Seen]] = defaultdict(list)
+    for camera, one in named:
+        said = lux_of(one.path.relative_to(folder), typed)
+        apart[camera, light.named(said) if isinstance(said, str) else ""].append(one)
     found = [
-        (camera, session)
-        for camera in dict.fromkeys(camera for camera, _ in named)
-        for session in sessions.sessions([one for other, one in named if other == camera], camera in fixed)
+        (camera, session, chosen)
+        for (camera, chosen), some in apart.items()
+        for session in sessions.sessions(some, camera in fixed)
     ]
-    levels = [light.level(camera, session.photos, known_errors) for camera, session in found]
-    numbers = light.alike(levels)
+    levels = [light.level(camera, session.photos, known_errors) for camera, session, _ in found]
+    # What the person chose comes first, and the photos decide about the rest.
+    numbers = light.alike([None if chosen else level for (_, _, chosen), level in zip(found, levels, strict=True)])
+    keys = [(chosen, number) for (_, _, chosen), number in zip(found, numbers, strict=True)]
     lights = []
     names = {}
-    order = sorted(set(numbers))
+    order = sorted(set(keys))
     for number in order:
-        some = [at for at, other in enumerate(numbers) if other == number]
+        some = [at for at, other in enumerate(keys) if other == number]
         about = light.typical((found[at][0], levels[at]) for at in some)
         paths = [one.path.relative_to(folder) for at in some for one in found[at][1].photos]
-        said = middle(lux_of(path, typed) for path in paths)
-        names[number], sure = light.group(about, said)
+        said = middle(value for path in paths if not isinstance(value := lux_of(path, typed), str))
+        names[number], sure = (number[0], True) if number[0] else light.group(about, said)
         cameras = sorted({found[at][0] for at in some})
         lights.append(Lit(names[number], None if about is None else round(about), said, sure, cameras))
     places = [
@@ -284,9 +291,34 @@ def placed(
             group=names[number],
             why=session.why,
         )
-        for (camera, session), level, number in zip(found, levels, numbers, strict=True)
+        for (camera, session, _), level, number in zip(found, levels, keys, strict=True)
     ]
     return places, lights
+
+
+def placements(
+    places: Sequence[Placed], seen: Sequence[Seen], folder: Path, distance: float, size: float
+) -> dict[str, Placement]:
+    """How well each photo was placed. A photo that does not tell its angle gets that of its session."""
+    by_path = {str(one.path.relative_to(folder)): one for one in seen}
+    found = {}
+    for place in places:
+        photos = [by_path[path] for path in place.photos]
+        rows = [step("", "", [one], distance, size) for one in photos]
+        angles = [
+            None if row.sideways is None or row.upright is None else max(abs(row.sideways), abs(row.upright))
+            for row in rows
+        ]
+        far = distances([("", one) for one in photos], size).get("")
+        away = None if far is None else abs(far / distance - 1)
+        for path, angle in zip(place.photos, angles, strict=True):
+            found[path] = Placement(
+                group=place.group,
+                lux=place.lux,
+                angle=middle(angles) if angle is None else angle,
+                away=None if away is None or away > CROPPED else round(away, 3),
+            )
+    return found
 
 
 def light_doubts(lights: Sequence[Lit], known_errors: Mapping[str, float]) -> list[str]:
@@ -307,7 +339,7 @@ def work_out(
     folder: Path,
     distance: float,
     size: float,
-    typed: dict[str, float],
+    typed: Mapping[str, float | str],
     known_errors: Mapping[str, float] | None = None,
     fixed: Collection[str] = (),
 ) -> Setup:
@@ -350,6 +382,7 @@ def work_out(
         times=sorted(one.time for one in seen if one.time)[:: max(sum(bool(one.time) for one in seen) - 1, 1)],
         lights=lights,
         sessions=places,
+        photos=placements(places, seen, folder, distance, size),
         lenses=learnt,
         steps=rows,
         doubts=problems,
@@ -466,8 +499,7 @@ def write(folder: Path, distance: float, paper: str, earlier: Path | None = None
     The light seen by a single camera is much more exact with an `earlier` test of several cameras.
     """
     size = chart.PAPERS[paper].size
-    lamps = folder / "light.json"
-    typed = cast("dict[str, float]", json.loads(lamps.read_text())) if lamps.exists() else {}
+    typed = typed_light(folder)
     files = [path for path in sorted(folder.rglob("*")) if path.suffix.lower() in RAW | FINISHED]
     seen = read(files)
     if not seen:

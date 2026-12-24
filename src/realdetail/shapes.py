@@ -6,6 +6,8 @@ from typing import NamedTuple, NotRequired, TypedDict
 import numpy as np
 from numpy.typing import NDArray
 
+from realdetail.fair import Placement
+
 type Floats = NDArray[np.floating]
 type Point = tuple[float, float]  # x, y in pixels
 type Sides = tuple[list[float], list[float]]  # sharpness of the edges: sideways, up and down
@@ -118,6 +120,7 @@ class Item(Measured):
     reach: list[float]
     shot: Shot
     lux: float | None
+    place: Placement
     lenses: list[float]
     cam: str
 
@@ -150,6 +153,11 @@ class Row(Scored):
     corners: list[str] | None
     shot: Shot
     lux: float | None
+    light: str  # the group
+    angle: float | None  # degrees from straight in front
+    off: float  # how badly the camera was placed; over 1 is too far off for a fair comparison
+    left: int  # photos that do not count, because these were placed better
+    aside: bool  # another row shows the same, and was placed better
     view: View
     hung: str | None
     curves: dict[str, list[float]]

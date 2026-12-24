@@ -133,10 +133,16 @@ was moved, or until the light changed. A move shows as a roll of over 0.25 degre
 itself.
 
 **Light groups.** Photos taken at 5 to 10, 50 to 150, and 1,000 to 100,000 lux are different tests,
-and `measure` never compares them. The group with the most photos is reported in FOLDER, and each
-other one in its own folder, such as `FOLDER/5-10-lux/`. No light meter is needed: the group comes from
-the median of the cameras in the same light, each counting once. For a light between groups, what
-`light.json` says decides. Without that, those photos get a report of their own.
+and are never compared. The page shows one group at a time, chosen from a menu. No light meter is
+needed: the group comes from the median of the cameras in the same light, each counting once. For a
+light between groups, a lux in `light.json` decides, and without one it stays a group of its own. To
+choose the group yourself, write its name there: `{"": "50-150 lux", "my-phone/heif-night": "5-10 lux"}`.
+
+**Fair photos.** Which photos count depends on where the camera stood, never on how sharp they are. Of
+each series and zoom, only those with the best angle and distance count (within about 1 degree, or 3%
+of the distance, of the best), and their median is shown. If another series shows the same lens and
+zoom from a better place, the worse one is only in the table of all values. A badly placed photo is
+used if a camera has no other, and the page says so when it is over 3 degrees or 8% off.
 
 One camera alone can be wrong by a factor of 3, but always in the same way. For a test with only one
 or two cameras, give an earlier test with at least three, taken in one light:
@@ -205,6 +211,7 @@ src/realdetail/check.py      the check of the setup before a series
 src/realdetail/sheet.py      where a camera stood, from the chart
 src/realdetail/stance.py     how one photo was taken: position, angle, light
 src/realdetail/light.py      lux from exposure, and groups of similar light
+src/realdetail/fair.py       which photos count, by angle and distance
 src/realdetail/sessions.py   when a camera was moved
 src/realdetail/conditions.py the setup of a whole test, and what may have been wrong
 src/realdetail/cameras.py    groups photos and writes the report
