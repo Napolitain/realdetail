@@ -15,6 +15,5 @@ mutants/
 .measured/
 /tests-of-cameras/
 /site/
-/charts/
 .wrangler/
 .DS_Store

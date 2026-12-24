@@ -38,16 +38,19 @@ uv run realdetail site FOLDER site       # the public website, without private d
 `names.json`, `light.json` and `notes.md` in FOLDER are optional; the start of
 [cameras.py](src/realdetail/cameras.py) describes them.
 
+**Ready to print: [charts/](charts/).** After changing `chart.py`, write them again with
+`uv run realdetail charts charts`.
+
 | Chart | For |
 |---|---|
-| `sharpness-a4.pdf`, `sharpness-letter.pdf` | Most lenses |
-| `sharpness-a3.pdf` | Ultra-wide lenses: squares are 41% larger. Needs a wall 2.2 m wide |
-| `outdoor-board-a4.pdf` | Outdoors, on a board of 148 x 85 cm. The same five A4 sheets, closer together, with the grey steps and three blank sheets |
-| `grey-steps-a4.pdf` | Looking at tones and exposure. The program does not measure it yet |
+| [sharpness-a4.pdf](charts/sharpness-a4.pdf), [sharpness-letter.pdf](charts/sharpness-letter.pdf) | Most lenses |
+| [sharpness-a3.pdf](charts/sharpness-a3.pdf) | Ultra-wide lenses: squares are 41% larger. Needs a wall 2.2 m wide |
+| [outdoor-board-a4.pdf](charts/outdoor-board-a4.pdf) | Outdoors, on a board of 148 x 85 cm. The same five A4 sheets, closer together, with the grey steps and three blank sheets |
+| [grey-steps-a4.pdf](charts/grey-steps-a4.pdf) | Looking at tones and exposure. The program does not measure it yet |
 
 ### Outdoors
 
-The first page of `outdoor-board-a4.pdf` gives the place of every sheet. `measure` recognizes
+The first page of [outdoor-board-a4.pdf](charts/outdoor-board-a4.pdf) gives the place of every sheet. `measure` recognizes
 the board from the shape of the chart. For results that compare with those of the wall chart:
 
 - Use the same distance as for the wall chart, and fill `light.json` for the folder.
