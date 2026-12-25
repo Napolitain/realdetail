@@ -16,6 +16,7 @@ and are the owner's to correct.
 
 | Date | What | Why | Confidence |
 |---|---|---|---|
+| 2026-12-25 | Compare photos with the exact drawing that was printed, never with a smaller copy. | "The absolute most accurate drawing data": comparing with a downsampled one "is not a good idea". | Not stated |
 | 2026-12-24 | Of a burst on the Panasonic TZ7, use one photo: the one with the longest shutter time. | In a burst, the camera may have "cheated". Its photos are nearly duplicates. | Not stated |
 | 2026-12-24 | A menu on the page changes which of several photos is shown: the fairest (as below, the default), the sharpest or the softest. | "It is still good we can change policy." | Not stated |
 | 2026-12-24 | If a camera has several photos of one zoom, the page shows the one with the better setup: angle, tilt and distance first, then a shutter time that is not too slow, then the median in real detail. | "More neutral config". It does not have to be the sharpest, and does not have to avoid it either. | "Usually good" |
