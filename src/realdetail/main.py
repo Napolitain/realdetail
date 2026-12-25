@@ -5,7 +5,7 @@ import json
 import sys
 from pathlib import Path
 
-from realdetail import calibrate, cameras, chart, compare, conditions, profiles, session, site
+from realdetail import calibrate, cameras, chart, compare, conditions, detail, profiles, session, site
 
 
 def main(arguments: list[str] | None = None) -> int:
@@ -55,7 +55,7 @@ def main(arguments: list[str] | None = None) -> int:
     if earlier is not None and not (earlier.expanduser() / "setup.json").exists():
         parser.error(f"run `realdetail setup {earlier}` first")
     if options.command == "charts":
-        chart.write_all(options.folder.expanduser())
+        detail.write_all(options.folder.expanduser())
         print(f"Wrote the charts to {options.folder}")
     elif options.command == "site":
         sizes = site.build(options.folder.expanduser(), options.out.expanduser())

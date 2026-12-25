@@ -7,15 +7,16 @@ import numpy as np
 from PIL import Image
 from scipy import ndimage
 
-from realdetail import chart, photos
+from realdetail import chart, detail, photos
 from realdetail.shapes import Floats, Found, Measured
 
 FINE = 2  # points drawn across each pixel
 WALL = 0.33  # mm for each pixel of the drawn wall
 
 
-def draw_wall(board: bool = False) -> Floats:
-    """The five sheets, taped up as the instructions say, on a wall or on the outdoor board."""
+def draw_wall(board: bool = False, second: bool = False, hung: tuple[int, int] = (0, 0)) -> Floats:
+    """The five sheets, taped up as the instructions say, on a wall or on the outdoor board.
+    With the sixth sheet of chart 2 if `second`, `hung` mm to the right and down from its place."""
     size = (round(chart.SHEET[0] / WALL), round(chart.SHEET[1] / WALL))
     page = np.asarray(Image.fromarray(chart.sheet(9)).resize(size, Image.Resampling.BOX)) / 255
     wall = np.full((round(1300 / WALL), round(1900 / WALL)), 0.9, np.float32)
@@ -35,6 +36,11 @@ def draw_wall(board: bool = False) -> Floats:
         row = round((650 + y * span[1] / 2) / WALL) - page.shape[0] // 2
         column = round((950 + x * span[0] / 2) / WALL) - page.shape[1] // 2
         wall[row : row + page.shape[0], column : column + page.shape[1]] = page * 0.9
+    if second:
+        page = np.asarray(Image.fromarray(detail.paper()).resize(size, Image.Resampling.BOX))
+        row = round((650 + detail.PLACE[1] + hung[1]) / WALL) - page.shape[0] // 2
+        column = round((950 + detail.PLACE[0] + hung[0]) / WALL) - page.shape[1] // 2
+        wall[row : row + page.shape[0], column : column + page.shape[1]] = page * 0.9
     return wall
 
 
@@ -49,11 +55,17 @@ class Camera:
     """`shape` is coarser than a real camera, so that the tests are quick."""
 
     def __init__(
-        self, shape: tuple[int, int] = (2400, 3200), sensor: float = 34.6, barrel: float = 0.0, board: bool = False
+        self,
+        shape: tuple[int, int] = (2400, 3200),
+        sensor: float = 34.6,
+        barrel: float = 0.0,
+        board: bool = False,
+        second: bool = False,
+        hung: tuple[int, int] = (0, 0),
     ) -> None:
         self.shape, self.sensor, self.barrel = shape, sensor, barrel
         self.random = np.random.default_rng(3)
-        self.wall = draw_wall(board)
+        self.wall = draw_wall(board, second, hung)
 
     @functools.lru_cache(maxsize=4)  # noqa: B019 (cameras are few and short-lived)
     def photo(self, place: tuple[float, float, float], focal: float, blur: float) -> Floats:

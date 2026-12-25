@@ -84,7 +84,7 @@ def test_other_light_has_rows_of_its_own(report: tuple[Path, list[Row]]) -> None
 def test_the_site_keeps_what_the_page_needs(
     report: tuple[Path, list[Row]], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(site.chart, "write_all", lambda folder: folder.mkdir())
+    monkeypatch.setattr(site.detail, "write_all", lambda folder: folder.mkdir())
     site.build(report[0], tmp_path / "site")
     data = json.loads(site.DATA.findall((tmp_path / "site" / "index.html").read_text())[0])
     assert {row["light"] for row in data["rows"]} == {"50-150 lux", "5-10 lux"}

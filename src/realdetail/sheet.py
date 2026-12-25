@@ -13,7 +13,7 @@ from typing import NamedTuple
 import numpy as np
 from scipy import optimize
 
-from realdetail import chart, faults, photos, sharpness
+from realdetail import chart, faults, match, photos, sharpness
 from realdetail.raw import green_of
 from realdetail.shapes import Floats, Found, Point
 
@@ -55,9 +55,9 @@ def pieces(raw: Floats, middle: Found) -> tuple[Floats, Floats]:
                 continue
             part = raw[top : top + block, left : left + block]
             part = (
-                photos.filled_green(part) if full is None else np.asarray(full[top : top + block, left : left + block])
+                match.filled_green(part) if full is None else np.asarray(full[top : top + block, left : left + block])
             )
-            fit = photos.matched(
+            fit = match.matched(
                 part, printed, (left + columns - centre[0]) / scale, (top + rows - centre[1]) / scale, along, scale
             )
             if fit is None:

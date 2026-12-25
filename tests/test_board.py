@@ -10,9 +10,11 @@ from realdetail.photos import finished
 from tests.made_up import Camera, measured, near, value
 
 
-def test_sheets_fit_on_the_board_without_overlap() -> None:
+@pytest.mark.parametrize("second", [False, True])
+def test_sheets_fit_on_the_board_without_overlap(second: bool) -> None:
     corners = [(x * chart.BOARD_SPAN[0] / 2, y * chart.BOARD_SPAN[1] / 2) for x in (-1, 1) for y in (-1, 1)]
-    places = [*corners, (0, 0), chart.GREYS, *chart.BLANKS]
+    places = [*corners, (0, 0), chart.GREYS, *(chart.BLANKS[:2] if second else chart.BLANKS)]
+    places += [chart.DETAIL] * second
     for x, y in places:
         assert abs(x) + chart.SHEET[0] / 2 <= chart.BOARD[0] / 2 - 10
         assert abs(y) + chart.SHEET[1] / 2 <= chart.BOARD[1] / 2 - 10
@@ -30,6 +32,12 @@ def test_instructions_give_both_places_of_every_sheet() -> None:
     # The same strip of board stays free on all sides.
     assert chart.BOARD[0] - places[3][2][0] - chart.SHEET[0] == places[0][2][0]
     assert chart.BOARD[1] - places[3][2][1] - chart.SHEET[1] == places[0][2][1]
+
+
+def test_chart_2_has_the_sixth_sheet_instead_of_the_lowest_blank_one() -> None:
+    first, second = chart.board_places(), chart.board_places(second=True)
+    assert first[:-1] == second[:-1]
+    assert second[-1] == ("fine detail", (740, 640), (591.5, 535))
 
 
 def test_noise_is_measured_on_the_blank_sheets() -> None:

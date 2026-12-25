@@ -16,7 +16,7 @@ from typing import cast
 
 from PIL import Image
 
-from realdetail import chart, drawing
+from realdetail import chart, detail, drawing
 from realdetail.shapes import Point, Report, Row
 
 ROW = (
@@ -134,7 +134,7 @@ def build(folder: Path, out: Path) -> dict[str, int]:
     template = OUTSIDE.sub(f"<style>{FONT}</style>", template)
     text = json.dumps(page, ensure_ascii=False).replace("<", "\\u003c")
     (out / "index.html").write_text(template.replace("/*DATA*/null", text))
-    chart.write_all(out / "charts")
+    detail.write_all(out / "charts")
     check(out)
     return {str(file.relative_to(out)): file.stat().st_size for file in out.rglob("*") if file.is_file()}
 

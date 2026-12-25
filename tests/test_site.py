@@ -59,7 +59,7 @@ def test_foreign_folders_are_not_cleared(tmp_path: Path) -> None:
 
 
 def test_site_holds_no_private_data(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(site.chart, "write_all", lambda folder: folder.mkdir())
+    monkeypatch.setattr(site.detail, "write_all", lambda folder: folder.mkdir())
     camera = Camera((1200, 1600))
     light = 0.45 * camera.photo((0.0, 0.0, 2210.0), 50, 0.8)
     folder = tmp_path / "photos" / "made-up" / "jpeg"

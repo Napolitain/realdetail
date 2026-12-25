@@ -52,7 +52,25 @@ others are alternatives. After changing `chart.py`, write them again with
 | [sharpness-a4.pdf](charts/sharpness-a4.pdf), [sharpness-letter.pdf](charts/sharpness-letter.pdf) | Most lenses |
 | [sharpness-a3.pdf](charts/sharpness-a3.pdf) | Ultra-wide lenses: squares are 41% larger. Needs a wall 2.2 m wide |
 | [outdoor-board-a4.pdf](charts/outdoor-board-a4.pdf) | Outdoors, on a board of 148 x 85 cm. The same five A4 sheets, closer together, with the grey steps and three blank sheets |
+| [sharpness-a4-v2.pdf](charts/sharpness-a4-v2.pdf), [outdoor-board-a4-v2.pdf](charts/outdoor-board-a4-v2.pdf) | Chart 2: the same, with a sixth sheet for [fine letters and soft dots](#chart-2) |
 | [grey-steps-a4.pdf](charts/grey-steps-a4.pdf) | Looking at tones and exposure. The program does not measure it yet |
+
+### Chart 2
+
+Chart 2 is chart 1 with a sixth sheet, FINE DETAIL, right below the middle one. If chart 1 hangs already, print
+and add only page 7. On the outdoor board it takes the place of the lowest blank sheet. The five other sheets are
+the same, so photos of both charts can be compared, and one folder may hold both. `measure` finds the sixth
+sheet by itself; without it, these values are left out:
+
+| Value | What it says |
+|---|---|
+| Letters readable up to | Strokes of the smallest letters that can be told apart, in LW/PH. The letters are in random order, so they cannot be guessed as words can |
+| Real detail at 30% and at 10% contrast | As real detail, but for grey dots on grey |
+| Kept at 30% and at 10% contrast | Contrast of these dots in % of that of the black dots beside them. In made-up photos, a plain lens and sensor kept 91 to 103%, and software that smooths faint detail about 30% at 10% contrast |
+
+The photo has to show the sheet: at 2210 mm, zooms up to about 80 mm show all of it, and longer ones do not.
+Print page 7 at the best quality. Printers make greys from tiny dots, which a very sharp photo can show and which
+then count as detail that is not real. No printed sheet has been photographed yet, so treat these values as a trial.
 
 ### Outdoors
 

@@ -197,7 +197,7 @@ const closest=(cam,kind,mm)=>{const all=chosen.filter(r=>r.cam===cam&&r.kind===k
  return fairest((fit.length?fit:all).filter(r=>Math.abs(r.zoom/top-1)<.06),kind,like,top,state.choice)};
 // Cropping keeps the pixels but uses fewer of them: finer sizes of the smaller picture, and coarser noise.
 // A photo that shows less wall than asked for has no score there.
-const FINER=['centre','peaked','finest','texture','real','sensor','perfect lens'],COARSER=['grain','colour noise','halo'],EDGES=['corners','worst'],WHOLE=[...EDGES,'distortion','dark','fringes','sideways tilt','upright tilt'];
+const FINER=['centre','peaked','finest','texture','real','letters','soft 30','soft 10','sensor','perfect lens'],COARSER=['grain','colour noise','halo'],EDGES=['corners','worst'],WHOLE=[...EDGES,'distortion','dark','fringes','sideways tilt','upright tilt'];
 const cropped=(r,mm)=>{const k=r.zoom/mm,far=k>NEAR,v={...r.values};
  for(const n of FINER)if(v[n]!=null)v[n]=far?null:v[n]*k;for(const n of COARSER)if(v[n]!=null)v[n]=far?null:v[n]/k;return{r,k,far,v,q:k,curves:far?{}:r.curves}};
 // Values of the corners, which are the same places on the wall in every photo, counted over the same height too.
@@ -389,6 +389,11 @@ function process(){
   el('div',{},el('div',{class:'track'},el('i',{style:`width:${c.real/top*80}%`}),el('strong',{},'×'+num(c.real,2))),el('div',{class:'track thin'},el('i',{style:`width:${c.edge/top*80}%`}),'×'+num(c.edge,2)+more(c.r,'centre')))),`${c.name}, ${c.r.focal} mm`,[[c.c,'×'+num(c.real,2),'real detail'],['','×'+num(c.edge,2)+more(c.r,'centre'),'edge sharpness']])))
 }
 const METRICS=[
+['letters','Readable letters','Strokes of the smallest letters that can be told apart, LW/PH. Higher is better. Chart 2 only.',0,''],
+['soft 30','Real detail, soft dots','Grey dots at 30% contrast, LW/PH. Higher is better. Chart 2 only.',0,''],
+['soft 10','Real detail, very soft dots','Grey dots at 10% contrast, LW/PH. Higher is better. Chart 2 only.',0,''],
+['soft 30 kept','Soft dots kept','Contrast at 30%, compared with black dots. Far under 100% means smoothed away. Chart 2 only.',0,'%'],
+['soft 10 kept','Very soft dots kept','The same at 10% contrast, where phones smooth most. Chart 2 only.',0,'%'],
 ['texture','Texture sharpness','Random dots at half contrast, LW/PH. Higher is better.',0,''],
 ['kept','Texture kept','Contrast of dots compared with edges. Under 100% means smoothed or only edges sharpened.',0,'%'],
 ['corners','Sharpness in the corners','Middle value of the four outer sheets, MTF50 in LW/PH. Higher is better.',0,''],

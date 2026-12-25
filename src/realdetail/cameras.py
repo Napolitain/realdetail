@@ -28,7 +28,7 @@ import numpy as np
 from realdetail import chart, drawing, limits, page, photos, sharpness
 from realdetail.fair import ALIKE, Placement, best, error
 from realdetail.fair import typical as typical_error
-from realdetail.photos import COLUMNS, CURVES, FINISHED, LINES, RAW, REAL, SMALL, VALUES
+from realdetail.photos import COLUMNS, CURVES, FINISHED, LINES, RAW, REAL, SECOND, SMALL, VALUES
 from realdetail.raw import lens
 from realdetail.remember import known
 from realdetail.shapes import (
@@ -54,7 +54,7 @@ HEIGHT = 24  # mm, of a full-frame photo
 TALL = "mm of wall in height"
 SAME = 1.0  # %, how far the two ways to measure the scale of a photo may be apart
 # What gets finer in LW/PH if a photo shows more wall, and what gets coarser.
-FINER = ("centre", "peaked", "finest", "texture", "real", "corners", "worst")
+FINER = ("centre", "peaked", "finest", "texture", "real", "corners", "worst", "letters", "soft 30", "soft 10")
 COARSER = ("halo", "fringes")
 
 
@@ -177,7 +177,7 @@ def report(folder: Path, distance: float, places: Mapping[str, Placement] | None
     for r in rows:
         r["doubt"], r["limit"] = doubtful(r), [n for n in SHARPNESS if at_limit(r, n)]
         r["aside"] = any(better_placed(other, r) for other in rows)
-    write(folder, rows, problems, COLUMNS | REAL | limits.TITLES, names, distance)
+    write(folder, rows, problems, COLUMNS | REAL | second(rows) | limits.TITLES, names, distance)
     rows = [r for r in rows if r["values"]["centre"] is not None or r["values"]["real"] is not None]
     lights = sorted({r["light"] for r in rows}, key=lambda name: -sum(r["light"] == name for r in rows))
     texts = [document([r for r in rows if r["light"] == name], problems, folder, name) for name in lights]
@@ -185,7 +185,7 @@ def report(folder: Path, distance: float, places: Mapping[str, Placement] | None
     (folder / "report.md").write_text(text)
     with (folder / "all-values.csv").open("w", newline="") as file:
         writer = csv.writer(file)
-        columns = VALUES | limits.TITLES
+        columns = {n: t for n, t in VALUES.items() if n not in SECOND or n in second(rows)} | limits.TITLES
         start = [
             "camera",
             "lens",
@@ -321,6 +321,11 @@ def on_same_wall(items: list[Item]) -> tuple[list[Item], float]:
     return same, tall
 
 
+def second(rows: list[Row]) -> dict[str, str]:
+    """The titles of the values of chart 2, if any photo shows it."""
+    return SECOND if any(r["values"].get(name) is not None for r in rows for name in SECOND) else {}
+
+
 def row(key: Key, items: list[Item], grain: Noise | None, distance: float) -> Row:
     cam, kind, megapixels, focal, series_name, light = key
     items, tall = on_same_wall(items)
@@ -330,6 +335,8 @@ def row(key: Key, items: list[Item], grain: Noise | None, distance: float) -> Ro
         known = [value for item in items if (value := item["values"].get(name)) is not None]
         # Corners must have been measured in most of the photos.
         values[name] = float(np.median(known)) if len(known) * 2 > len(items) else None
+    if all(values[name] is None for name in SECOND):
+        values = {name: value for name, value in values.items() if name not in SECOND}
     values["grain"] = grain["grain"] if grain else None
     values["blotches"] = grain["blotches"] if grain else None
     values["colour noise"] = grain["colour_noise"] if grain else None
@@ -440,7 +447,7 @@ def processing(rows: list[Row]) -> list[str]:
         lines.append(f"| {label(r)} | {' | '.join(cells)} |")
     if not lines:
         return []
-    titles = " | ".join((COLUMNS | REAL)[name] for name in names)
+    titles = " | ".join((COLUMNS | REAL | SECOND)[name] for name in names)
     return [f"| mm | Camera | {titles} |", "|---" * (len(names) + 2) + "|", *lines, ""]
 
 
@@ -465,6 +472,8 @@ def document(rows: list[Row], problems: list[Failure], folder: Path, light: str)
                 (("Wall, mm high", "tall"), ("MP", "megapixels"), ("Photos", "photos"), ("Spread %", "spread")),
             )
             lines += ["### Real or fake detail, halos, colours, noise and lens faults", "", *table(chosen, REAL)]
+            if second(chosen):
+                lines += ["### Fine letters and soft dots of chart 2", "", *table(chosen, second(chosen))]
             lines += [f"### Whole curves: contrast in % at {LINES[0]} to {LINES[-1]} LW/PH", "", *curves(chosen)]
     changes = processing(rows)
     if changes:
@@ -478,6 +487,9 @@ def document(rows: list[Row], problems: list[Failure], folder: Path, light: str)
         "  The rest is noise or invented. RAW files of a colour mosaic read lower than developed ones.",
         "- Texture kept: contrast of random dots compared with edges. Software that smooths away detail, or",
         "  sharpens only edges, gives less than the RAW file of the same lens. Printing costs a little too.",
+        "- Letters readable: lines as fine as the strokes of the smallest letters that can be told apart.",
+        "- At 30% and 10% contrast: grey dots on grey. Kept: their contrast in % of that of black dots beside them.",
+        "  An honest lens and sensor give 93 to 100. Much less means that faint detail was smoothed away.",
         "- Halo strength and width: bright lines that sharpening draws around edges; 0 is honest.",
         "  Width is in thousandths of the picture height, only when the strength is over 3%.",
         "- False colours: colour in the black and white dots, in finished photos only.",

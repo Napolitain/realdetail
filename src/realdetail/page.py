@@ -34,7 +34,7 @@ def piece(raw: Floats, place: Floats, scale: float) -> str:
     part = (slice(max(y, 0), y + round(height * scale)), slice(max(x, 0), x + round(width * scale)))
     image = colours_of(raw)
     if image is None:
-        from realdetail.photos import filled_green
+        from realdetail.match import filled_green
 
         whole = green_of(raw)
         # Start on an even pixel, so that the colours of the mosaic keep their places.
@@ -63,7 +63,7 @@ def view(raw: Floats, place: Floats, scale: float) -> View:
     height, width = raw.shape
     image = colours_of(raw)
     if image is None:
-        from realdetail.photos import filled_green
+        from realdetail.match import filled_green
 
         whole = green_of(raw)
         image = filled_green(np.asarray(raw)) if whole is None else np.asarray(whole)

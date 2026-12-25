@@ -27,6 +27,7 @@ BOARD = (1480, 850)  # mm, the cardboard for outdoors
 BOARD_SPAN = (1150, 610)  # mm between disc centres on it
 GREYS = (0, -305)  # mm from the middle of the board to the grey steps
 BLANKS = ((-312, 0), (312, 0), (0, 305))  # and to the blank sheets
+DETAIL = (0, 215)  # mm from the middle to the sixth sheet, new in chart 2: 5 mm below the middle one
 SQUARE, TILT, EDGE = 44, 5, 7  # mm and degrees: tilted squares, and how much to use beside an edge
 DISC, RING = 15, 25  # mm, radii of the black disc and the white ring around it
 FILLED = 0.76  # share of the photo's width that SPAN should take
@@ -92,10 +93,12 @@ def draw_shapes(page: NDArray[np.uint8], dots_per_mm: float) -> None:
         part[size < inner] = 0
 
 
-def board_places() -> list[tuple[str, Point, Point]]:
+def board_places(second: bool = False) -> list[tuple[str, Point, Point]]:
     """Name, middle, and top left corner of each sheet, in mm from the left and top border of the board."""
     outer = [(x * BOARD_SPAN[0] / 2, y * BOARD_SPAN[1] / 2) for x, y in ((-1, -1), (1, -1), (-1, 1), (1, 1))]
     sheets = [*zip(NAMES, [*outer, (0, 0)], strict=True), ("grey steps", GREYS), *(("blank", at) for at in BLANKS)]
+    if second:
+        sheets[-1] = ("fine detail", DETAIL)
     places = []
     for name, (across, below) in sheets:
         x, y = across + BOARD[0] / 2, below + BOARD[1] / 2
@@ -103,15 +106,21 @@ def board_places() -> list[tuple[str, Point, Point]]:
     return places
 
 
-def board_instructions() -> Image.Image:
+def board_instructions(second: bool = False) -> Image.Image:
     """A page showing how to fill the board. Places are measured from its left and top border."""
     page = Image.new("L", (3508, 2480), 255)
     draw = ImageDraw.Draw(page)
-    draw.text((200, 90), "Outdoor board, 148 x 85 cm", fill=0, font_size=110)
+    draw.text((200, 90), f"Outdoor board{', chart 2' * second}, 148 x 85 cm", fill=0, font_size=110)
     aside, above = board_places()[0][2]
+    pages, blank, same = (
+        (8, 2, "On a board with chart 1, take off the lowest blank sheet, and add only page 7")
+        if second
+        else (7, 3, "Sheets of the A4 wall chart are the same")
+    )
     text = (
-        "1. Print pages 2 to 7 at 100% (actual size), on matte white A4 paper, landscape. Add 3 blank sheets.\n"
-        f"    Check: each black disc must be {2 * DISC} mm wide. Sheets of the A4 wall chart are the same.\n"
+        f"1. Print pages 2 to {pages} at 100% (actual size), on matte white A4 paper, landscape. "
+        f"Add {blank} blank sheets.\n"
+        f"    Check: each black disc must be {2 * DISC} mm wide. {same}.\n"
         "2. Mark the place of every sheet. All numbers are cm from the LEFT border | cm from the TOP border "
         "of the board.\n"
         "    EDGE: to the left and top edge of the paper. MIDDLE: to the middle of the paper. "
@@ -125,16 +134,16 @@ def board_instructions() -> Image.Image:
         "7. White paper must not be overexposed: start at -1 EV and look at the histogram."
     )
     draw.multiline_text((200, 250), text, fill=0, font_size=52, spacing=20)
-    draw_board(draw, (1130, 1040), 1.5)
+    draw_board(draw, (1130, 1040), 1.5, second)
     draw_corner(draw, (270, 1240), 2.3)
     return page
 
 
-def draw_board(draw: ImageDraw.ImageDraw, corner: Point, scale: float) -> None:
+def draw_board(draw: ImageDraw.ImageDraw, corner: Point, scale: float, second: bool = False) -> None:
     """The whole board, with both places of every sheet."""
     left, top = corner
     draw.rectangle((left, top, left + BOARD[0] * scale, top + BOARD[1] * scale), fill=190, outline=0, width=5)
-    for name, middle, edge in board_places():
+    for name, middle, edge in board_places(second):
         x, y = left + middle[0] * scale, top + middle[1] * scale
         w, h, r = SHEET[0] / 2 * scale, SHEET[1] / 2 * scale, DISC * scale
         draw.rectangle((x - w, y - h, x + w, y + h), fill=255, outline=0, width=4)
@@ -183,27 +192,40 @@ def arrow(draw: ImageDraw.ImageDraw, start: Point, end: Point) -> None:
             draw.line((x, y, *tip), fill=0, width=4)
 
 
-def instructions(paper: str) -> Image.Image:
+def instructions(paper: str, second: bool = False) -> Image.Image:
     """A page showing how to hang the sheets."""
     size = PAPERS[paper].size
     aside, down = (f"{side * size / 10:.1f} cm" for side in SPAN)
     page = Image.new("L", (3508, 2480), 255)
     draw = ImageDraw.Draw(page)
-    draw.text((200, 120), "How to hang the five sheets", fill=0, font_size=110)
+    draw.text(
+        (200, 120), f"How to hang the {'six sheets of chart 2' if second else 'five sheets'}", fill=0, font_size=110
+    )
     text = (
-        f"1. Print pages 2 to 6 at 100% (actual size), on plain white {PAPERS[paper].title} paper, landscape.\n"
+        f"1. Print pages 2 to {6 + second} at 100% (actual size), "
+        f"on plain white {PAPERS[paper].title} paper, landscape.\n"
         f"    Check: each black disc must be {2 * DISC * size:.1f} mm wide.\n"
         "2. Tape them flat to a wall in even light, with the text at the top.\n"
         f"3. Measure between the CENTRES of the black discs: {aside} sideways, {down} up and down.\n"
         "4. The fifth sheet goes exactly in the middle."
     )
-    draw.multiline_text((200, 290), text, fill=0, font_size=62, spacing=26)
-    x, y, scale = 1754, 1640, 1.1
+    if second:
+        gap = DETAIL[1] - SHEET[1]
+        text += (
+            f"\n5. FINE DETAIL (page 7) goes right below it, {gap} mm lower, with the letters at the top. "
+            "The rest is chart 1:\n    if that hangs already, print and add only page 7."
+        )
+    draw.multiline_text((200, 290), text, fill=0, font_size=62, spacing=26 - 8 * second)
+    x, y, scale = 1754, 1640 + 90 * second, 1.1
     for across, below in ((-1, -1), (1, -1), (-1, 1), (1, 1), (0, 0)):
         cx, cy = x + across * SPAN[0] / 2 * scale, y + below * SPAN[1] / 2 * scale
         w, h, r = SHEET[0] / 2 * scale, SHEET[1] / 2 * scale, DISC * scale
         draw.rectangle((cx - w, cy - h, cx + w, cy + h), outline=0, width=5)
         draw.ellipse((cx - r, cy - r, cx + r, cy + r), fill=0)
+    if second:
+        cy, w, h = y + DETAIL[1] * scale, SHEET[0] / 2 * scale, SHEET[1] / 2 * scale
+        draw.rectangle((x - w, cy - h, x + w, cy + h), outline=0, width=5)
+        draw.text((x, cy), "FINE DETAIL", fill=0, font_size=46, anchor="mm")
     left, top = x - SPAN[0] / 2 * scale, y - SPAN[1] / 2 * scale
     draw.line((left, top, left + SPAN[0] * scale, top), fill=110, width=4)
     draw.line((left, top, left, top + SPAN[1] * scale), fill=110, width=4)
@@ -220,25 +242,30 @@ def printed() -> NDArray[np.uint8]:
     return fine
 
 
-def make(path: Path, paper: str = "a4", board: bool = False) -> None:
+def make(path: Path, paper: str = "a4", board: bool = False, sixth: Image.Image | None = None) -> None:
     """Writes the instructions and the five sheets, and the grey steps for the outdoor board.
 
-    Every paper has the same drawing, larger or smaller.
+    Every paper has the same drawing, larger or smaller. With a `sixth` sheet it is chart 2.
     """
     drawn = Image.fromarray(printed())
     dots = 600 / PAPERS[paper].size  # for each inch of this paper
     size = (round(PAPERS[paper].width / 25.4 * dots), round(PAPERS[paper].height / 25.4 * dots))
     place = ((size[0] - drawn.width) // 2, (size[1] - drawn.height) // 2)
-    pages = [(board_instructions() if board else instructions(paper)).resize(size)]
+    pages = [(board_instructions(sixth is not None) if board else instructions(paper, sixth is not None)).resize(size)]
     for name in NAMES:
         page = Image.new("L", size, 255)
         page.paste(drawn, place)
         text = f"realdetail, {PAPERS[paper].title}: {name.upper()}. Print at 100% (actual size). This side up."
         ImageDraw.Draw(page).text((place[0] + 240, max(place[1], 0) + 40), text, fill=0, font_size=88)
         pages.append(page.convert("1"))
-    if board:
-        pages.append(grey_page().resize(size))
+    last = [grey_page().resize(size)] if board else []
+    if sixth is None:
+        pages += last
     pages[0].save(path, save_all=True, append_images=pages[1:], resolution=dots)
+    if sixth is not None:
+        # Greys are stored as JPEG, whose usual quality would harm the soft dots. Black and white pages take no quality.
+        for page in (sixth, *last):
+            page.save(path, append=True, resolution=dots, quality=90)
 
 
 def grey_page() -> Image.Image:
