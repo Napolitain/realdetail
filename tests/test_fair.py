@@ -49,6 +49,7 @@ def report(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, list[Row]]:
         places[name] = Placement(group, 100.0, angle, 0.0)
     # Its setup is unknown, because something else was taken for the middle sheet.
     (folder / "phone" / "jpeg" / "5.jpg").write_bytes((folder / "phone" / "jpeg" / "1.jpg").read_bytes())
+    (folder / "names.json").write_text(json.dumps({"only-bad": {"name": "Merged", "merged": 16}}))
     text = cameras.report(folder, 2210, places)
     assert "5.jpg: the middle sheet is not all in view" in text
     assert text.index("comparison: 50-150 lux") < text.index("comparison: 5-10 lux")
@@ -89,3 +90,42 @@ def test_the_site_keeps_what_the_page_needs(
     data = json.loads(site.DATA.findall((tmp_path / "site" / "index.html").read_text())[0])
     assert {row["light"] for row in data["rows"]} == {"50-150 lux", "5-10 lux"}
     assert all({"angle", "off", "aside"} <= row.keys() and "place" not in row for row in data["rows"])
+
+
+def test_a_merged_photo_is_marked_and_not_doubted_for_being_alone(report: tuple[Path, list[Row]]) -> None:
+    folder, rows = report
+    row = one(rows, "only-bad", "jpeg", "50-150 lux")
+    assert row["photos"] == 1
+    row = Row(**{**row, "scale": 2 * cameras.SMALL})
+    assert (cameras.doubtful(row), cameras.doubtful(row, merged=True)) == (True, False)
+    found = site.DATA.search((folder / "report.html").read_text())
+    assert found is not None
+    lines = {line["id"]: line["merged"] for line in json.loads(found[1])["cameras"]}
+    assert lines == {"only-bad": 16, "phone": 0}
+    assert site.build(folder, folder.parent / "site")
+    assert '"merged": 16' in (folder.parent / "site" / "index.html").read_text()
+
+
+def test_huge_photos_are_noticed_so_that_they_are_measured_alone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    Image.new("L", (100, 100)).save(tmp_path / "a.jpg")
+    (tmp_path / "b.dng").write_bytes(bytes(30_000))
+    (tmp_path / "broken.jpg").write_bytes(b"no photo")
+    monkeypatch.setattr(cameras, "HUGE", 9_000)
+    assert [cameras.huge(tmp_path / name) for name in ("a.jpg", "b.dng", "broken.jpg")] == [True, True, False]
+    monkeypatch.setattr(cameras, "HUGE", 11_000)
+    assert not any(cameras.huge(tmp_path / name) for name in ("a.jpg", "b.dng"))
+
+
+def size_of(path: Path) -> tuple[int, int]:
+    with Image.open(path) as image:
+        return image.size
+
+
+def test_photos_as_large_as_a_merged_one_can_be_read_in_every_process(tmp_path: Path) -> None:
+    path = tmp_path / "large.png"
+    Image.new("1", (19112, 12736)).save(path)
+    assert cameras.huge(path)
+    with cameras.pool(1) as several:
+        assert several.submit(size_of, path).result() == (19112, 12736)

@@ -46,6 +46,9 @@ description: Runs lab-style camera tests from photos of a printed chart and buil
 - Between two real lenses a phone crops or combines photos. Take several zoom steps there,
   as processing can jump from one step to the next.
 - A Sony camera is used through `/cdb`, and its safety rules apply.
+- A Pixel Shift burst (`cdb shoot --pixel-shift DIR`) becomes one photo with `realdetail merge BURST NAME`. It is
+  special: give it a camera folder of its own, with `"merged": 16` in `names.json`, and never mix it with
+  ordinary photos. If the command says that the camera moved, tell the person that this costs detail.
 - On an Android phone, use `adb` only to operate the camera app, and to list and copy
   photos. Take a screenshot before tapping. Delete nothing else unless the person asks for it.
 

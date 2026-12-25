@@ -21,7 +21,6 @@ import functools
 import json
 from collections import defaultdict
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
-from concurrent.futures import ProcessPoolExecutor
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import cast
@@ -29,7 +28,7 @@ from typing import cast
 import numpy as np
 
 from realdetail import chart, light, sessions, settings
-from realdetail.cameras import DIAGONAL, known_cameras, lux_of, series, typed_light, workers
+from realdetail.cameras import DIAGONAL, huge, known_cameras, lux_of, pool, series, typed_light, workers
 from realdetail.fair import ANGLED, AWAY, Placement
 from realdetail.light import CLIPPED, lux, middle
 from realdetail.photos import FINISHED, RAW
@@ -255,8 +254,10 @@ def placed(
     typed: Mapping[str, float | str],
     known_errors: Mapping[str, float],
     fixed: Collection[str],
+    merged: Collection[str] = (),
 ) -> tuple[list[Placed], list[Lit]]:
-    """The sessions of all cameras, and the different lights they were taken in."""
+    """The sessions of all cameras, and the different lights they were taken in. Those in `merged` do not
+    decide how bright a light was, unless there are no others."""
     apart: dict[tuple[str, str], list[Seen]] = defaultdict(list)
     for camera, one in named:
         said = lux_of(one.path.relative_to(folder), typed)
@@ -275,6 +276,7 @@ def placed(
     order = sorted(set(keys))
     for number in order:
         some = [at for at, other in enumerate(keys) if other == number]
+        some = [at for at in some if found[at][0] not in merged] or some
         about = light.typical((found[at][0], levels[at]) for at in some)
         paths = [one.path.relative_to(folder) for at in some for one in found[at][1].photos]
         said = middle(value for path in paths if not isinstance(value := lux_of(path, typed), str))
@@ -343,19 +345,25 @@ def work_out(
     typed: Mapping[str, float | str],
     known_errors: Mapping[str, float] | None = None,
     fixed: Collection[str] = (),
+    merged: Collection[str] = (),
 ) -> Setup:
-    """The whole setup, from what each photo tells. `known_errors` of lenses come from an earlier test."""
+    """The whole setup, from what each photo tells. `known_errors` of lenses come from an earlier test.
+    Cameras in `merged` repeat others with photos made of several, so they do not count for typical values."""
     errors = known_errors or {}
     wrong = [one for one in seen if misread(one, distance, size)]
     seen = [one for one in seen if not misread(one, distance, size)]
     named = [(one.path.relative_to(folder).parts[0], one) for one in seen]
-    places, lights = placed(named, folder, typed, errors, fixed)
+    places, lights = placed(named, folder, typed, errors, fixed, merged)
+    single = [(camera, one) for camera, one in named if camera not in merged] or named
     groups = {folder / path: place.group for place in places for path in place.photos}
     lit_by = {folder / path: place.light for place in places for path in place.photos}
     rows = steps(seen, folder, distance, size, groups)
-    angled = [(row.sideways, row.upright) for row in rows if row.sideways is not None and row.upright is not None]
+    counted = [row for row in rows if row.camera not in merged]
+    angled = [
+        (row.sideways, row.upright) for row in counted or rows if row.sideways is not None and row.upright is not None
+    ]
     usual = (middle(at[0] for at in angled) or 0.0, middle(at[1] for at in angled) or 0.0)
-    far = distances(named, size)
+    far = distances(single, size)
     typical = middle(far.values())
     problems = light_doubts(lights, errors)
     if typical is not None and abs(typical / distance - 1) > AWAY:
@@ -366,9 +374,9 @@ def work_out(
         if typical is not None and abs(value / typical - 1) > AWAY
     ]
     about = [light_changes([(c, one) for c, one in named if lit_by[one.path] == at]) for at in range(len(lights))]
-    about.append(formats(rows))
+    about.append(formats(counted))
     problems += [f"{camera}: {why}" for some in about for camera, all_of in some.items() for why in all_of]
-    problems += together(rows, usual)
+    problems += together(counted, usual)
     if wrong:
         some = ", ".join(sorted({f"{one.path.relative_to(folder).parts[0]} at {one.focal:g} mm" for one in wrong}))
         problems.append(f"{some}: the middle sheet is not all in view, so these photos are left out here")
@@ -376,7 +384,7 @@ def work_out(
     learnt = {}
     # Only one light with several cameras tells how far each of them is off.
     if len(usable) == 1 and usable[0].lux is not None and len(usable[0].cameras) >= light.ENOUGH_CAMERAS:
-        learnt = light.corrections(named, usable[0].lux)
+        learnt = light.corrections(single, usable[0].lux)
     return Setup(
         distance=distance,
         distance_seen=[round(at) for at in spread(far.values())],
@@ -482,12 +490,13 @@ def document(setup: Setup) -> str:
 
 def read(files: Sequence[Path]) -> list[Seen]:
     """What each photo tells. Large finished photos need 4 GB of memory each, so few are read at once."""
-    large = [path for path in files if path.suffix.lower() in FINISHED and workers([path]) < 4]
+    alone = [path for path in files if huge(path)]
+    large = [path for path in files if path not in alone and path.suffix.lower() in FINISHED and workers([path]) < 4]
     found: list[Seen | None] = []
-    for some, count in ((large, 2), ([path for path in files if path not in large], 5)):
+    for some, count in ((alone, 1), (large, 2), ([path for path in files if path not in [*alone, *large]], 5)):
         if some:
-            with ProcessPoolExecutor(max_workers=count) as pool:
-                found += pool.map(functools.partial(known, "setup", look), some)
+            with pool(count) as several:
+                found += several.map(functools.partial(known, "setup", look), some)
     return [one for one in found if one is not None]
 
 
@@ -510,8 +519,10 @@ def write(folder: Path, distance: float, paper: str, earlier: Path | None = None
     seen = read(files)
     if not seen:
         return None
-    fixed = [name for name, about in known_cameras(folder).items() if isinstance(about.get("lenses"), list)]
-    setup = work_out(seen, folder, distance, size, typed, lens_errors(earlier), fixed)
+    cameras = known_cameras(folder)
+    fixed = [name for name, about in cameras.items() if isinstance(about.get("lenses"), list)]
+    merged = [name for name, about in cameras.items() if about.get("merged", 0) > 0]
+    setup = work_out(seen, folder, distance, size, typed, lens_errors(earlier), fixed, merged)
     (folder / "setup.md").write_text(document(setup))
     (folder / "setup.json").write_text(json.dumps(asdict(setup), indent=4) + "\n")
     return setup

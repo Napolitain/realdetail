@@ -8,7 +8,7 @@
 :root{color-scheme:light dark;--bg:light-dark(#fff,#191919);--ink:light-dark(#191919,#efefef);--soft:light-dark(#5c5c5c,#a6a6a6);
 --line:light-dark(#e4e4e4,#343434);--wash:light-dark(#f4f4f2,#222);
 --c0:light-dark(#257de0,#338ced);--c1:light-dark(#f47230,#e76624);--c2:light-dark(#00b894,#00a888);--c3:light-dark(#f2a600,#d28e05);
---c4:light-dark(#ee7fac,#e24d8b);--c5:light-dark(#008a17,#0aac23);--c6:light-dark(#6a4ce2,#9887ef);--c7:light-dark(#ec4647,#eb6263);--c8:light-dark(#7d1f5f,#f0b0e0)}
+--c4:light-dark(#ee7fac,#e24d8b);--c5:light-dark(#008a17,#0aac23);--c6:light-dark(#6a4ce2,#9887ef);--c7:light-dark(#ec4647,#eb6263);--c8:light-dark(#7d1f5f,#f0b0e0);--cm:light-dark(#7a4a12,#cf9c63)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Archivo,"Helvetica Neue",Arial,sans-serif;overflow-x:clip}
@@ -38,6 +38,8 @@ button:focus-visible,[tabindex]:focus-visible,summary:focus-visible{outline:3px 
 .track{display:flex;align-items:center;gap:9px;height:24px}
 .track i{display:block;height:20px;border-radius:0 4px 4px 0;background:var(--c);flex:none}
 .track.thin{height:17px;color:var(--soft);font-size:13px}.track.thin i{height:9px;opacity:.32}
+.merged .track i,.merged u i,.mini.merged u i{background:repeating-linear-gradient(135deg,var(--c) 0 6px,color-mix(in srgb,var(--c) 45%,var(--bg)) 6px 10px)}
+.many{display:inline-block;font-size:12px;font-weight:600;color:var(--c);border:1.5px solid var(--c);border-radius:10px;padding:0 8px;margin:3px 0}
 .track strong{font-size:17px;font-variant-numeric:tabular-nums}
 .slide{flex:1 1 180px;padding-top:2px}
 #at{font-size:26px;font-weight:750;font-stretch:88%;min-width:4.1em;align-self:center;font-variant-numeric:tabular-nums}
@@ -127,8 +129,8 @@ const more=(r,n)=>r?.limit.includes(n)?'+':'';
 const num=(v,d=0)=>v==null?'–':(Math.abs(v)<.5/10**d?0:v).toLocaleString('en-US',{minimumFractionDigits:d,maximumFractionDigits:d});
 // A camera that changes lenses is one camera here, and shows the lens that is chosen for it.
 const body=id=>D.rows.find(r=>r.cam===id)?.camera??id,cams=[];
-for(const c of D.cameras){const id=body(c.id),old=cams.find(o=>o.id===id);if(old)old.glass.push(c);else cams.push({...c,id,glass:c.lens?[c]:[],c:`var(--c${cams.length%9})`})}
-for(const r of D.rows){r.glass=r.cam;r.cam=r.camera}
+for(const c of D.cameras){const id=body(c.id),old=cams.find(o=>o.id===id);if(old)old.glass.push(c);else cams.push({...c,id,glass:c.lens?[c]:[],c:c.merged?'var(--cm)':`var(--c${cams.filter(o=>!o.merged).length%9})`})}
+for(const r of D.rows){r.merged=D.cameras.find(c=>c.id===r.cam)?.merged;r.glass=r.cam;r.cam=r.camera}
 // 28, not 24: at 24 mm, three of the cameras that say 24 to 28 mm show too little wall for a score.
 const STOPS=[14,28,35,50,85,115,170,230],LOW=Math.max(12,Math.min(...D.rows.map(r=>r.zoom))),HIGH=350;
 const KINDS=[['finished','Finished photo'],['RAW','RAW']];
@@ -160,7 +162,7 @@ const speed=t=>t>=.4?`${num(t,1)} s`:`1/${Math.round(1/t)} s`;
 const iso=s=>s.seconds&&`ISO\u00a0${s.iso||'N/A'}`;
 const shot=r=>[r.shot.aperture&&!/f\d/.test(r.series)&&`f/${r.shot.aperture}`,r.shot.seconds&&speed(r.shot.seconds),iso(r.shot)].filter(Boolean).join(', ');
 const format=r=>r.kind==='RAW'?'RAW':/heif/.test(r.series)?'HEIF':'JPEG';
-const about=r=>[`${r.focal} mm`,format(r),series(r).replace(/\d+mp/,''),`${r.megapixels}\u00a0MP`].filter(Boolean).join(', ')+(r.doubt?' (?)':'');
+const about=r=>[`${r.focal} mm`,many(r),format(r),series(r).replace(/\d+mp/,''),`${r.megapixels}\u00a0MP`].filter(Boolean).join(', ')+(r.doubt?' (?)':'');
 // Each camera is shown by one series: for RAW the size of its finished photos, then the one with most lenses.
 const usual=(cam,kind)=>{const all=chosen.filter(r=>r.cam===cam&&r.kind===kind&&r.values.real!=null),done=chosen.find(r=>r.cam===cam&&r.kind==='finished');
  const by={};for(const r of all)(by[r.series]??=[]).push(r);
@@ -219,7 +221,9 @@ const how=c=>c.pair?`real zoom, estimated from ${c.pair.join(' and ')} mm`:c.far
 const lit=r=>r.lux?`~${num(r.lux)} lux`:'';
 const crooked=r=>r.off>1?r.angle>3?`${num(r.angle,1)}° from straight in front, no better photo`:'not at the right distance, no better photo':'';
 const range=(r,k)=>r.range&&r.photos>1?`${num(r.range[0]*k)} to ${num(r.range[1]*k)} in ${r.photos} photos${r.unstable?', unstable: the rounds differ':''}`:'';
-const what=r=>[format(r),series(r).replace(/\d+mp/,''),`${r.megapixels}\u00a0MP`].filter(Boolean).join(', ')+(r.doubt?' (?)':'');
+// Photos made of several are not one press on an ordinary camera: they say so wherever they are shown.
+const many=r=>r.merged?`${r.merged}\u00a0photos merged`:'';
+const what=r=>[many(r),format(r),series(r).replace(/\d+mp/,''),`${r.megapixels}\u00a0MP`].filter(Boolean).join(', ')+(r.doubt?' (?)':'');
 const tip=$('tip');
 const say=(e,title,lines)=>{tip.replaceChildren(el('b',{},title),...lines.map(([c,v,n])=>el('div',{},c?el('s',{style:`--c:${c}`}):null,el('strong',{},v),n)));tip.hidden=false;
  const b=e.currentTarget?.getBoundingClientRect?.(),x=e.clientX||b?.left+40||0,y=e.clientY||b?.top||0,w=tip.offsetWidth,h=tip.offsetHeight;
@@ -241,7 +245,7 @@ function glass(){
  $('glass').replaceChildren(...cams.map(c=>[c,menus(c,'bar')]).filter(([,m])=>m.length).flatMap(([c,m])=>[el('span',{class:'soft'},c.name),...m]))
 }
 function hero(){
- const list=now(),best=list.filter(c=>c.v.real!=null).sort((a,b)=>b.v.real-a.v.real),[a,b]=best,times=b&&a.v.real/b.v.real,at=`At ${Math.round(state.mm)} mm, `;
+ const list=now(),best=list.filter(c=>c.v.real!=null&&!c.merged).sort((a,b)=>b.v.real-a.v.real),[a,b]=best,times=b&&a.v.real/b.v.real,at=`At ${Math.round(state.mm)} mm, `;
  $('finding').textContent=!b?'Camera sharpness test':times<1.05?`${at}${a.name} and ${b.name} show about the same real detail`:`${at}${a.name} shows ${num(times,1)} times the real detail of ${b.name}`;
  $('lead').textContent=`In the centre of ${state.kind==='RAW'?'RAW files':'finished photos'}. Every camera photographed the same printed chart from about the same spot, 2.2 m away, in ${lamp(state.light??'unknown light')}. Every value counts line widths over exactly the same ${num(tall(state.mm))} mm of wall, whatever the cameras call that zoom (LW/PH).`;
  $('hero').replaceChildren(...list.map(c=>{const v=c.v,w=x=>`width:${(x||0)/most[state.kind]*78}%`,all=chosen.filter(r=>r.cam===c.id&&r.kind===state.kind).sort((a,b)=>a.zoom-b.zoom);
@@ -249,7 +253,7 @@ function hero(){
   menu.value=state.own[c.id+state.kind]??'';menu.addEventListener('change',()=>{const k=c.id+state.kind;if(menu.value==='')delete state.own[k];else{state.own[k]=+menu.value;state.mm=ALL[+menu.value].zoom}draw();$('photo-'+c.id)?.focus()});
   const bars=el('div',{},el('div',{class:'track'},el('i',{style:w(v.real)}),el('strong',{},c.far?'no photo this wide':v.real==null?'chart too small to measure':num(v.real))),el('div',{class:'track thin'},el('i',{style:w(v.centre)}),num(v.centre)+more(c.r,'centre')));
   hover(bars,c.name+', '+how(c)+(c.r.lens&&!c.glass.length?`. ${c.r.lens}`:''),[[c.c,num(v.real),'real detail'],...most_of(c.v),['',num(v.centre)+more(c.r,'centre'),'edge sharpness'],['',num(v.texture)+more(c.r,'texture'),'texture'],['',num(v.kept)+'%','of texture kept']]);
-  return el('div',{class:'row',style:`--c:${c.c}`},el('div',{},el('b',{},c.name),...menus(c,'row'),el('small',{style:'display:block'},how(c)+(apertures(c).length>1?`, f/${c.r.shot.aperture}`:'')),!c.pair&&range(c.r,c.k)?el('small',{style:'display:block'},range(c.r,c.k)):'',crooked(c.r)?el('small',{style:'display:block'},crooked(c.r)):'',menu),bars)}));
+  return el('div',{class:c.merged?'row merged':'row',style:`--c:${c.c}`},el('div',{},el('b',{},c.name),c.merged?el('span',{class:'many'},many(c.r)):'',...menus(c,'row'),el('small',{style:'display:block'},how(c)+(apertures(c).length>1?`, f/${c.r.shot.aperture}`:'')),!c.pair&&range(c.r,c.k)?el('small',{style:'display:block'},range(c.r,c.k)):'',crooked(c.r)?el('small',{style:'display:block'},crooked(c.r)):'',menu),bars)}));
  const without=rows=>cams.filter(c=>!rows.some(r=>r.cam===c.id)).map(c=>c.name),never=without(ALL),gone=without(D.rows),other=gone.filter(n=>!never.includes(n)),not=cams.filter(c=>!gone.includes(c.name)&&!list.some(l=>l.id===c.id)).map(c=>c.name);
  $('missing').textContent=[not.length&&`No ${state.kind==='RAW'?'RAW files':'finished photos'} from: ${not.join(', ')}.`,other.length&&`Not tested in this light: ${other.join(', ')}.`,never.length&&`Still to come: ${never.join(', ')}.`].filter(Boolean).join(' ');
 }
@@ -272,7 +276,7 @@ function views(){
   // The same piece of wall for all, around the middle sheet, in the narrowest of their shapes.
   k.f.firstChild.style.aspectRatio=shape;for(const[n,at]of[[k.a,c.r.view.wholeAt],[k.b,c.r.view.sheetAt]])put(n,at,0,0,wide,high);
   const s=c.r.shot,took=[s.aperture&&`f/${s.aperture}`,iso(s),s.seconds&&speed(s.seconds).replace(' ','\u00a0')].filter(Boolean).join(' · ');
-  k.tag.replaceChildren(el('span',{class:'dot'}),el('b',{},c.name),` · ${c.r.focal} mm ${c.k<1/CLOSE?'cropped':own(c.r)?'lens':'zoom'}`,took?el('span',{class:'shot'},` · ${took}`):'',lit(c.r)?` · ${lit(c.r)}`:'');
+  k.tag.replaceChildren(el('span',{class:'dot'}),el('b',{},c.name),c.merged?` · ${many(c.r)}`:'',` · ${c.r.focal} mm ${c.k<1/CLOSE?'cropped':own(c.r)?'lens':'zoom'}`,took?el('span',{class:'shot'},` · ${took}`):'',lit(c.r)?` · ${lit(c.r)}`:'');
   k.text.textContent=`${c.pair?`picture cropped from ${c.r.focal} mm`:how(c)}, ${what(c.r)}${shot(c.r)?`. ${shot(c.r)}`:''}${c.r.lens?`. ${c.r.lens}`:''}`}
  const f=[...list.length?[original(wide,high)]:[],...list.map(c=>cards[c.id].f)],h=$('views');if(f.length!==h.children.length||f.some((n,i)=>h.children[i]!==n))h.replaceChildren(...f)
 }
@@ -386,7 +390,7 @@ function map(){
  legend($('mapkey'),list);host.replaceChildren(svg)
 }
 function process(){
- const list=cams.flatMap(c=>usual(c.id,'finished').map(r=>{const raw=chosen.filter(o=>o.cam===c.id&&o.kind==='RAW'&&Math.abs(o.zoom/r.zoom-1)<.05).sort((a,b)=>Math.abs(a.megapixels-r.megapixels)-Math.abs(b.megapixels-r.megapixels)||(series(b)===series(r))-(series(a)===series(r)))[0];
+ const list=cams.filter(c=>!c.merged).flatMap(c=>usual(c.id,'finished').map(r=>{const raw=chosen.filter(o=>o.cam===c.id&&o.kind==='RAW'&&Math.abs(o.zoom/r.zoom-1)<.05).sort((a,b)=>Math.abs(a.megapixels-r.megapixels)-Math.abs(b.megapixels-r.megapixels)||(series(b)===series(r))-(series(a)===series(r)))[0];
   return raw&&raw.values.real&&r.values.real&&{...c,r,edge:r.values.centre*r.zoom/(raw.values.centre*raw.zoom),real:r.values.real*r.zoom/(raw.values.real*raw.zoom)}}).filter(Boolean));
  const top=Math.max(1,...list.map(c=>Math.max(c.edge,c.real)));
  $('process').replaceChildren(...list.map(c=>hover(el('div',{class:'row',style:`--c:${c.c}`},el('div',{},el('b',{},c.name),el('small',{},about(c.r))),
@@ -424,7 +428,7 @@ function metrics(){
   const lo=Math.min(0,...vs),hi=Math.max(0,...vs),span=hi-lo||1,zero=-lo/span*100;
   return el('div',{},el('h3',{},t),el('p',{class:'soft'},p),...list.map(c=>{const v=c.n;
    const bar=v==null?null:el('i',{class:v<0?'left':'',style:`left:${v<0?zero+v/span*100:zero}%;width:${Math.max(Math.abs(v)/span*100,.6)}%`});
-   return hover(el('div',{class:'mini',style:`--c:${c.c};--zero:${zero}%`},el('span',{},short(c.name)),el('u',{},bar),el('em',{},v==null?'–':num(v,d)+u+more(c.from,k))),t,[[c.c,v==null?'not measured':num(v,d)+u,`${c.name}, ${c.from?c.from.focal+' mm photo':'no photo'}`]])}))}).filter(Boolean))
+   return hover(el('div',{class:c.merged?'mini merged':'mini',style:`--c:${c.c};--zero:${zero}%`},el('span',{},short(c.name)),el('u',{},bar),el('em',{},v==null?'–':num(v,d)+u+more(c.from,k))),t,[[c.c,v==null?'not measured':num(v,d)+u,`${c.name}, ${c.from?c.from.focal+' mm photo':'no photo'}`]])}))}).filter(Boolean))
 }
 const short=n=>n.replace(/^(Sony|Samsung|vivo|Apple|Google|iPhone) (?=\S)/,(m,b)=>b==='iPhone'?m:'');
 function tables(){
@@ -505,7 +509,7 @@ const press=(id,value)=>{for(const b of $(id).children)b.setAttribute('aria-pres
 pick('choice',CHOICES,v=>{state.choice=v;state.own={};press('choice',v);again()});press('choice',state.choice);
 pick('light',LIGHTS.map(([l])=>l).sort((a,b)=>brightness(a)-brightness(b)).map(l=>[l,SCENES[l]??lamp(l)]),l=>{shine(l);press('light',l);again();tables()});press('light',state.light);
 for(const b of $('light').children)if(SCENES[b.dataset.v])b.append(el('small',{},lamp(b.dataset.v)));$('light').hidden=LIGHTS.length<2;
-const fixed=['Photos count by where the camera stood, not by how sharp they are. If a zoom was taken several times, only those with the best angle and distance count, and their middle value is shown. A badly placed photo is used only if there is no other.','If a camera has several series at one zoom, “Fairest photo” shows the best placed one, with a shutter time of 1/20 s or shorter if possible, and else the middle one. “Sharpest” and “Softest” show the photo with the most and the least real detail instead, among those that were placed well: how far they are apart tells how much chance and settings matter.','Tests in different light are never compared: choose the scenario at the top, beside the zoom.','Real detail: at finer sizes, less than half of what the photo shows was really on the paper. Noise, sharpening and invented detail do not raise it.','Limits: a photo cannot hold more lines than its file has rows of pixels. With digital zoom, only a part of the sensor is used and the file is enlarged, so the sensor pixels used count too. No camera here can reach either fully, because each pixel sees one colour and the rest is worked out. In many phones 4 or even 16 neighbours share a colour, so their many megapixels give much less detail than the number says. A perfect lens still blurs, because light bends at its aperture: its limit is where 10% of the contrast is left in green light, calculated from the focal length and the aperture. Contrast fades slowly, so that is no sharp border. Phones that combine several photos can differ from all limits, and even pass them.','Focal lengths are measured from the chart, so they differ a little from what a camera says. Values of a real zoom lens between two photos are estimated, not measured. A + marks the most that the pixels of a photo can hold: the true value is not known. Cropped values are calculated: a crop keeps the pixels but uses fewer of them, so sharpness per picture height falls and noise gets coarser.','Finished photos have unknown contrast curves, so their numbers are a little less exact than those of RAW files.','“Corners” are the outer sheets of the chart, not always the corners of the photo.'];
+const fixed=['Photos count by where the camera stood, not by how sharp they are. If a zoom was taken several times, only those with the best angle and distance count, and their middle value is shown. A badly placed photo is used only if there is no other.','If a camera has several series at one zoom, “Fairest photo” shows the best placed one, with a shutter time of 1/20 s or shorter if possible, and else the middle one. “Sharpest” and “Softest” show the photo with the most and the least real detail instead, among those that were placed well: how far they are apart tells how much chance and settings matter.','Striped bars are photos merged from several, such as a Pixel Shift burst of 16. They need a tripod and a scene that stands still, so they are a camera of their own: they never count in a median, for the headline or for the light.','Tests in different light are never compared: choose the scenario at the top, beside the zoom.','Real detail: at finer sizes, less than half of what the photo shows was really on the paper. Noise, sharpening and invented detail do not raise it.','Limits: a photo cannot hold more lines than its file has rows of pixels. With digital zoom, only a part of the sensor is used and the file is enlarged, so the sensor pixels used count too. No camera here can reach either fully, because each pixel sees one colour and the rest is worked out. In many phones 4 or even 16 neighbours share a colour, so their many megapixels give much less detail than the number says. A perfect lens still blurs, because light bends at its aperture: its limit is where 10% of the contrast is left in green light, calculated from the focal length and the aperture. Contrast fades slowly, so that is no sharp border. Phones that combine several photos can differ from all limits, and even pass them.','Focal lengths are measured from the chart, so they differ a little from what a camera says. Values of a real zoom lens between two photos are estimated, not measured. A + marks the most that the pixels of a photo can hold: the true value is not known. Cropped values are calculated: a crop keeps the pixels but uses fewer of them, so sharpness per picture height falls and noise gets coarser.','Finished photos have unknown contrast curves, so their numbers are a little less exact than those of RAW files.','“Corners” are the outer sheets of the chart, not always the corners of the photo.'];
 $('notes').replaceChildren(...[...D.notes,...fixed].map(t=>el('li',{},t)));
 $('problems').replaceChildren(...(D.problems.length?D.problems:['None']).map(t=>el('li',{},t)));
 if(ALL.some(r=>r.lux))$('luxnote').textContent=' Lux is the light on the wall, estimated from the photos: living rooms have about 50 to 200, daylight outside over 10,000.';

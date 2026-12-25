@@ -6,7 +6,9 @@ FOLDER/names.json may describe the cameras, in the order of their colours:
 `lenses` are the real focal lengths of a phone, whose other photos are cropped, or "zoom" for a
 camera with one real lens. On a camera that "changes lenses", each lens that its files name is measured on its own, and
 chosen from a menu on the page. `megapixels` are those of the sensor behind a lens, if no photo of the test
-has them all. Cameras without photos are listed as still to come.
+has them all. A folder of photos that were merged from several, such as a Pixel Shift burst, is a camera of
+its own with `"merged": 16`: it is marked on the page, and does not count for the light, the distance or the
+headline. Cameras without photos are listed as still to come.
 FOLDER/notes.md may hold remarks, one on each line starting with "- ". FOLDER/light.json may give
 the light on the wall in lux, for everything or for some folders: {"": 80, "a
 camera/jpeg-outside": 20000}. The name of a group instead of a number, such as "50-150 lux", decides
@@ -55,6 +57,8 @@ DIAGONAL = limits.DIAGONAL
 HEIGHT = 24  # mm, of a full-frame photo
 TALL = "mm of wall in height"
 OWN = 0.08  # how far the zoom of a photo may be from that of a real lens, to be taken as its own
+HUGE = 1.5e8  # pixels
+LARGEST = 250_000_000  # pixels that are read without a warning; Pillow refuses files with twice as many
 SAME = 1.0  # %, how far the two ways to measure the scale of a photo may be apart
 # What gets finer in LW/PH if a photo shows more wall, and what gets coarser.
 FINER = ("centre", "peaked", "finest", "texture", "real", "corners", "worst", "letters", "soft 30", "soft 10")
@@ -65,6 +69,13 @@ class Camera(Known, total=False):
     """One camera in names.json, with the sensors that its files do not tell."""
 
     megapixels: dict[str, float]
+    merged: int  # photos behind each file, such as 16 with Pixel Shift; left out for ordinary photos
+
+
+class Marked(Line):
+    """One line of the page, and how many photos are behind each of its files, or 0."""
+
+    merged: int
 
 
 class Sensor(NamedTuple):
@@ -140,6 +151,34 @@ def grouped(results: list[Item], distance: float) -> dict[Key, list[Item]]:
     return groups
 
 
+def allow_large() -> None:
+    """Lets Pillow read merged photos, which it takes for an attack on the memory. Every process needs this."""
+    from PIL import Image
+
+    Image.MAX_IMAGE_PIXELS = LARGEST
+
+
+def pool(count: int) -> ProcessPoolExecutor:
+    """Processes that measure photos of any size."""
+    return ProcessPoolExecutor(max_workers=count, initializer=allow_large)
+
+
+def huge(path: Path) -> bool:
+    """Whether a photo needs so much memory that it must be measured alone: merged ones have over 200 megapixels."""
+    if path.suffix.lower() in RAW:
+        return path.stat().st_size > HUGE * 3
+    from PIL import Image
+    from pillow_heif import register_heif_opener
+
+    register_heif_opener()
+    allow_large()
+    try:
+        with Image.open(path) as image:
+            return image.width * image.height > HUGE
+    except OSError, Image.DecompressionBombError:
+        return False
+
+
 def workers(files: list[Path]) -> int:
     """How many photos to measure at once: large ones need several GB of memory each."""
     from PIL import Image
@@ -169,8 +208,12 @@ def report(folder: Path, distance: float, places: Mapping[str, Placement] | None
     names = known_cameras(folder)
     typed = typed_light(folder)
     files = [p for p in sorted(folder.rglob("*")) if p.suffix.lower() in RAW | FINISHED]
-    with ProcessPoolExecutor(max_workers=workers(files)) as pool:
-        measured = pool.map(functools.partial(known, "measure", photos.measure), files)
+    if alone := [path for path in files if huge(path)]:
+        with pool(1) as alone_in:
+            list(alone_in.map(functools.partial(known, "measure", photos.measure), alone))
+    # What was measured alone is remembered from here on.
+    with pool(workers(files)) as several:
+        measured = several.map(functools.partial(known, "measure", photos.measure), files)
         results = [trusted(result, folder, places) for result in measured]
         good = [
             described(result, folder, names, typed, places or {})
@@ -181,7 +224,7 @@ def report(folder: Path, distance: float, places: Mapping[str, Placement] | None
         fair = {key: [items[at] for at in best([error(item["place"]) for item in items])] for key, items in groups}
         noise: Callable[..., Noise | None] = functools.partial(known, "noise_of", photos.noise_of)
         pairs = {
-            key: pool.submit(noise, *(i["path"] for i in items[-2:]))
+            key: several.submit(noise, *(i["path"] for i in items[-2:]))
             for key, items in fair.items()
             if len(items) > 1 and items[-1]["values"]
         }
@@ -194,7 +237,8 @@ def report(folder: Path, distance: float, places: Mapping[str, Placement] | None
         r["left"] = len(items) - r["photos"]
     problems = [failure for result in results if (failure := failed(result, folder)) is not None]
     for r in rows:
-        r["doubt"], r["limit"] = doubtful(r), [n for n in SHARPNESS if at_limit(r, n)]
+        merged = names.get(r["camera"], Camera()).get("merged", 0) > 0
+        r["doubt"], r["limit"] = doubtful(r, merged), [n for n in SHARPNESS if at_limit(r, n)]
         r["aside"] = any(better_placed(other, r) for other in rows)
     write(folder, rows, problems, COLUMNS | REAL | second(rows) | limits.TITLES, names, distance)
     rows = [r for r in rows if r["values"]["centre"] is not None or r["values"]["real"] is not None]
@@ -444,12 +488,13 @@ def cell(r: Row, name: str) -> str:
     return "-" if value is None else f"{value:.{DIGITS.get(name, 0)}f}{mark}"
 
 
-def doubtful(r: Row) -> bool:
-    return r["scale"] < SMALL or r["photos"] < 2 or r["spread"] > 15 or r["unstable"]
+def doubtful(r: Row, merged: bool = False) -> bool:
+    # A merged photo is made of many, so a single one is not left to chance.
+    return r["scale"] < SMALL or (r["photos"] < 2 and not merged) or r["spread"] > 15 or r["unstable"]
 
 
 def label(r: Row) -> str:
-    doubt = " (?)" if doubtful(r) else ""
+    doubt = " (?)" if r.get("doubt", False) else ""
     return f"{r['focal']} | {r['cam']} {r['series']}{doubt}"
 
 
@@ -577,7 +622,7 @@ def known_cameras(folder: Path) -> dict[str, Camera]:
     return cast("dict[str, Camera]", json.loads(file.read_text())) if file.exists() else {}
 
 
-def lines_of(rows: list[Row], names: dict[str, Camera]) -> Iterator[Line]:
+def lines_of(rows: list[Row], names: dict[str, Camera]) -> Iterator[Marked]:
     """One line of the page for each camera, or for each lens of a camera that changes lenses."""
     for camera in dict.fromkeys([*names, *(r["camera"] for r in rows)]):
         about = names.get(camera, {"name": camera.replace("-", " ")})
@@ -586,7 +631,13 @@ def lines_of(rows: list[Row], names: dict[str, Camera]) -> Iterator[Line]:
             glass = (
                 next((r["lens"] for r in mine if r["cam"] == name), "") if about.get("changes lenses", False) else ""
             )
-            yield {"id": name, "name": about["name"], "lenses": about.get("lenses", "zoom"), "lens": glass}
+            yield {
+                "id": name,
+                "name": about["name"],
+                "lenses": about.get("lenses", "zoom"),
+                "lens": glass,
+                "merged": about.get("merged", 0),
+            }
 
 
 def write(

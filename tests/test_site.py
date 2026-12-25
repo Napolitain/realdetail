@@ -44,7 +44,7 @@ def test_every_colour_of_the_page_is_used_before_one_repeats() -> None:
     page = Path(site.__file__).with_name("page.html").read_text()
     colours = [(int(number), pair) for number, *pair in COLOUR.findall(page)]
     assert [number for number, _ in colours] == list(range(len(colours)))
-    assert f"cams.length%{len(colours)}}}" in page
+    assert f"cams.filter(o=>!o.merged).length%{len(colours)}}}" in page
     for theme in (0, 1):
         assert len({pair[theme] for _, pair in colours}) == len(colours)
 

@@ -122,3 +122,20 @@ def test_a_missing_iso_is_said() -> None:
     assert conditions.shown([400, 800], conditions.sensitivity) == "400 to 800"
     assert cameras.exposure(old.shot) == [0.01, 2.0, "N/A"]
     assert cameras.exposure(SHOT) == [0.01, 2.0, 400]
+
+
+def test_merged_photos_do_not_decide_about_the_light_or_the_distance() -> None:
+    folder = Path("test")
+    ordinary = [seen(f"test/{name}/1.dng") for name in ("a", "b", "c")]
+    # As if the merged photos were twice as bright, and their files named another focal length.
+    names = ["a-merged", "b-merged", "c-merged"]
+    odd = [seen(f"test/{name}/1.dng")._replace(light=0.4, focal=45.0) for name in names]
+    alone = conditions.work_out(ordinary, folder, 2210, 1.0, {})
+    both = conditions.work_out([*ordinary, *odd], folder, 2210, 1.0, {}, merged=names)
+    counted = conditions.work_out([*ordinary, *odd], folder, 2210, 1.0, {})
+    assert both.distance_seen == alone.distance_seen != counted.distance_seen
+    assert [one.lux for one in both.lights] == [one.lux for one in alone.lights] != [one.lux for one in counted.lights]
+    assert "a-merged/1.dng" in both.photos
+    assert both.lenses == alone.lenses != {}
+    only = conditions.work_out(odd, folder, 2210, 1.0, {}, merged=names)
+    assert only.distance_seen

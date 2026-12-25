@@ -228,6 +228,11 @@ that was measured. It works out how far the camera itself moved, and corrects th
 fit together. BURST holds the 16 ARW files. NAME.dng is the light itself, and NAME.jpg the same with the usual
 contrast, without sharpening. So far it was used with the Sony A7R V only.
 
+Such a photo is special: it needs a tripod and a scene that stands still. Put it into a folder of its own, such as
+`my-camera-pixel-shift/raw`, with `"merged": 16` in `names.json`. It then is a camera of its own on the page, with
+striped bars and the number of photos behind it. It counts in no median of the ordinary photos, nor for the
+headline, the light or the distance. The page can put it beside the ordinary photos of the same camera.
+
 ## Ink
 
 Ink spreads, so everything black is a little larger on paper than in the drawing. At long zooms cameras see
