@@ -84,7 +84,7 @@ summary{cursor:pointer;font-weight:650;min-height:44px;display:flex;align-items:
 </style></head><body>
 <canvas id="sheet" role="img" aria-label="The printed test chart: random dots, a disc and two tilted squares"></canvas>
 <header class="band"><h1 id="finding">Camera sharpness test</h1><p id="lead"></p></header>
-<div class="bar" id="controls"><output id="at" for="slider">37 mm</output><div class="slide"><input type="range" id="slider" min="0" max="1000" aria-label="Focal length"><div id="dots" title="Each dot is a photo. Filled: a real lens. Click to jump to it."></div></div>
+<div class="bar" id="controls"><output id="at" for="slider">35 mm</output><div class="slide"><input type="range" id="slider" min="0" max="1000" aria-label="Focal length"><div id="dots" title="Each dot is a photo. Filled: a real lens. Click to jump to it."></div></div>
 <div class="picks"><div class="pick" role="group" aria-label="Real lenses"><button type="button" id="before" aria-label="Previous real lens">‹</button><button type="button" id="after" aria-label="Next real lens">›</button></div><div class="pick" id="mm" role="group" aria-label="Focal length"></div><div class="pick" id="kind" role="group" aria-label="Kind of photo"></div><div class="pick" id="choice" role="group" aria-label="Photo to show if a zoom was taken several times"></div><div class="pick" id="light" role="group" aria-label="Light on the wall"></div><div class="pick" id="glass" role="group" aria-label="Lens and aperture"></div></div></div>
 <section class="band first"><div class="key"><span style="--c:var(--ink)"><i></i>Real detail: matches what was printed</span><span style="--c:var(--ink)"><i class="pale"></i>Edge sharpness (MTF50): software can boost it</span></div>
 <div id="hero"></div><p class="soft" id="missing"></p></section>
@@ -128,13 +128,12 @@ const num=(v,d=0)=>v==null?'–':(Math.abs(v)<.5/10**d?0:v).toLocaleString('en-U
 const body=id=>D.rows.find(r=>r.cam===id)?.camera??id,cams=[];
 for(const c of D.cameras){const id=body(c.id),old=cams.find(o=>o.id===id);if(old)old.glass.push(c);else cams.push({...c,id,glass:c.lens?[c]:[],c:`var(--c${cams.length%9})`})}
 for(const r of D.rows){r.glass=r.cam;r.cam=r.camera}
-// Just beyond where photos really are, so that all of a group show at least this wall: cameras that say 24 to 28 mm
-// show as much as 23 to 28.
-const STOPS=[13,28,37,51,71,83,122,174,230,272],LOW=Math.max(12,Math.min(...D.rows.map(r=>r.zoom))),HIGH=350;
+// 28, not 24: at 24 mm, three of the cameras that say 24 to 28 mm show too little wall for a score.
+const STOPS=[14,28,35,50,85,115,170,230],LOW=Math.max(12,Math.min(...D.rows.map(r=>r.zoom))),HIGH=350;
 const KINDS=[['finished','Finished photo'],['RAW','RAW']];
 // Which photo stands for a camera that took several of one zoom.
 const CHOICES=[['fair','Fairest photo'],['sharp','Sharpest'],['soft','Softest']];
-const state={choice:'fair',mm:37,kind:'finished',own:{},corner:'top left',lens:{},aperture:{}};
+const state={choice:'fair',mm:35,kind:'finished',own:{},corner:'top left',lens:{},aperture:{}};
 // Photos in different light are different tests, so the page only ever shows one group of light.
 const ALL=D.rows,LIGHTS=[...new Set(ALL.map(r=>r.light))].map(l=>[l,ALL.filter(r=>r.light===l)]).sort((a,b)=>b[1].length-a[1].length);
 const shine=l=>{state.light=l;state.own={};D.rows=ALL.filter(r=>r.light===l);if(!D.rows.some(r=>r.kind===state.kind))state.kind=D.rows[0]?.kind??'finished'};
@@ -346,7 +345,7 @@ function lines(host,list,o){
 }
 // The zooms that the chart shows, in mm.
 const FROM=13,TO=280,steps=Array.from({length:141},(_,i)=>+(Math.exp(Math.log(FROM)+i/140*Math.log(TO/FROM))).toFixed(1));
-const ticks=W=>W>640?STOPS:[13,28,51,83,230];
+const ticks=W=>W>640?STOPS:[14,28,35,50,85,230];
 const kept={};
 const through=(cam,kind)=>kept[cam+kind]??=steps.map(mm=>[mm,look(cam,kind,mm)]).filter(([,l])=>l?.v.real!=null);
 function zoom(){
@@ -472,7 +471,7 @@ function gain(){
  $('gain').replaceChildren(...sets.map(c=>{const typical=middle(c.runs.flatMap(s=>s.pts.map(p=>p[1])));c.host=el('div');
   return el('div',{},el('h3',{},c.name),el('p',{class:'soft',style:'margin:2px 0 8px;font-size:14px'},`Typically ${num(typical)}% of a crop`),c.host)}));
  for(const c of sets)lines(c.host,c.runs.map(({base,pts})=>({c:c.c,name:`of a crop from ${base.focal} mm`,pts:[[base.zoom,100],...pts],dots:[[base.zoom,100,true],...pts.map(p=>[...p,false])]})),
-  {h:280,mark:true,x:[FROM,350],fx:Math.log,y:[50,top],ys,xs:[13,37,83,230],unit:'Zoom by the wall it shows, mm',title:x=>`At ${Math.round(x)} mm`,label:`Real detail of the zoom of ${c.name} compared with cropping, in percent`});
+  {h:280,mark:true,x:[FROM,350],fx:Math.log,y:[50,top],ys,xs:[14,35,85,230],unit:'Zoom by the wall it shows, mm',title:x=>`At ${Math.round(x)} mm`,label:`Real detail of the zoom of ${c.name} compared with cropping, in percent`});
 }
 const wide=()=>{sheet();zoom();curves();heat();gain()};
 const SPAN=Math.log(HIGH/LOW),toBar=mm=>Math.log(mm/LOW)/SPAN*1000;
