@@ -21,6 +21,7 @@ start = "com.sec.android.app.camera/.Camera"  # opens it
 setup = [[1200, 2900]]               # taps for the right mode, once. Repeating them must be harmless
 shutter = [720, 2594]                # leave out to use the volume key
 screen = [832, 0, 2752, 1440]        # live picture in a screenshot held sideways: left, top, right, bottom
+turns = true                         # the screen turns with the phone: all touches use places as in `screen`
 saves = "/sdcard/DCIM/Camera"        # where the phone puts its photos
 
 # Only Sony

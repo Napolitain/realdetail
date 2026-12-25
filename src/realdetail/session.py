@@ -66,6 +66,7 @@ class Device:
     files: list[str] = field(default_factory=list)  # what each photo must give: raw, heif, jpeg
     bits: int = 0  # least bits for each colour of a HEIF
     screen: list[int] = field(default_factory=list)  # live picture in a turned screenshot: left, top, right, bottom
+    turns: bool = False  # the screen turns with the phone: touches then use the same places as `screen`
     voice: str = ""  # en or fr: also speaks while the setup is calibrated
     keep: bool = False  # leave the photos on the phone, or save them on the card too
     match_model: str = ""  # part of the name of the model: only such a camera is used
@@ -250,6 +251,8 @@ class Phone:
         across, down = x + self.disc[0] * dense, y + self.disc[1] * dense
         if left < across < right and top < down < bottom:
             x, y = across, down
+        if self.device.turns:
+            return round(x), round(y)
         if not self.tall:
             self.tall = max(int(side) for side in re.findall(r"\d+", self.adb("adb", "shell", "wm", "size"))[-2:])
         return round(y), self.tall - 1 - round(x)  # `screen` is turned, and touches are upright

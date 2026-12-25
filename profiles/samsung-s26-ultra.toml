@@ -1,0 +1,28 @@
+# Samsung Galaxy S26 Ultra with its own camera app, in photo mode, phone held sideways.
+name = "Samsung S26 Ultra"
+series = "heif-zoom-buttons"
+how = "phone"
+match_model = "SM-S948"
+match_manufacturer = "samsung"
+app = "com.sec.android.app.camera/"
+start = "com.sec.android.app.camera/.Camera"
+shutter = [525, 720]
+screen = [955, 0, 2873, 1440]  # where the live picture is
+turns = true
+files = ["heif"]
+
+# Each step first taps another lens, because the first tap may only wake the camera app.
+steps = [
+    { zoom = 228.9, taps = [[819, 660], [819, 1020]] },
+    { zoom = 114.5, taps = [[819, 660], [819, 900]] },
+    { zoom = 66, taps = [[819, 660], [819, 780]] },
+    { zoom = 46.3, taps = [[819, 1020], [819, 660]] },
+    { zoom = 23.2, taps = [[819, 660], [819, 540]] },
+    { zoom = 13.6, taps = [[819, 660], [819, 420]] },
+]
+
+[notes]
+explored = "2026-12-25, camera app 17.0.00.43, model SM-S948U1: opening the app and the six zoom buttons."
+processing = "Changes at about 1.5x: up to there edges have strong halos."
+between = "Dragging the row of zoom buttons reaches zooms between them, but the same drag gave 4.6x and 83x."
+missing = "Not known yet: RAW and 10 bits through adb, and how to go back to photo mode from another mode."

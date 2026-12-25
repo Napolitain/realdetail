@@ -94,6 +94,14 @@ def test_answers_of_the_phone() -> None:
     assert burst.shots("none 0\n") == ([], "the phone took no photo")
 
 
+def test_focus_follows_a_screen_that_turns(tmp_path: Path) -> None:
+    device = session.Device("Phone", "phone", "phone", [session.Step(225)], screen=[832, 0, 2752, 1440])
+    phone = session.Phone(device, tmp_path, Quick())
+    assert phone.spot(225) == (720, 1375)
+    device.turns = True
+    assert phone.spot(225) == (1792, 720)
+
+
 def test_shadows_beside_the_sheet_do_not_spoil_a_photo() -> None:
     first, other = seen(seen=2000.0), seen(seen=2000.0)
     other["tiny"][:8] = 0.3  # a tree
