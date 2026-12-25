@@ -1,0 +1,34 @@
+# Google Pixel 3 with its own camera app, in photo mode, phone held sideways.
+name = "Pixel 3"
+series = "jpeg-zoom-buttons"
+how = "phone"
+match_model = "Pixel 3"
+match_manufacturer = "Google"
+app = "com.google.android.GoogleCamera/"
+start = "com.google.android.GoogleCamera/com.android.camera.CameraLauncher"
+setup = [[540, 1950]]  # photo mode, if the app is in it already
+shutter = [540, 1710]
+screen = [612, 0, 2052, 1080]  # where the live picture is
+files = ["jpeg"]
+
+# Buttons for 1x and 2x, and drags along the zoom row for the others. A drag gives the same zoom each
+# time if it starts from a button, so each step first taps the other button and then the one it needs.
+steps = [
+    { zoom = 192.7, taps = [[485, 1475], [595, 1475], [595, 1475, 870, 1475, 800], [790, 1475, 940, 1475, 800]] },
+    { zoom = 133.8, taps = [[485, 1475], [595, 1475], [595, 1475, 845, 1475, 800]] },
+    { zoom = 81.6, taps = [[485, 1475], [595, 1475], [595, 1475, 705, 1475, 800]] },
+    { zoom = 71.4, taps = [[485, 1475], [595, 1475], [595, 1475, 670, 1475, 800]] },
+    { zoom = 55.1, taps = [[485, 1475], [595, 1475]] },
+    { zoom = 35.9, taps = [[595, 1475], [485, 1475], [485, 1475, 560, 1475, 800]] },
+    { zoom = 27.5, taps = [[595, 1475], [485, 1475]] },
+]
+
+# Measured on 2026-12-25 with the chart 2210 mm away by tape.
+lenses = [{ glass = 4.44, shows = 27.5, digital = 1.0 }]
+
+[notes]
+explored = "2026-12-25, camera app 8.3.252: the two zoom buttons and five drags, each tried at least twice."
+zooms = "Measured on the chart at 2210 mm by tape. The app shows 7, 4.8, 3, 2.6, 2, 1.3 and 1x."
+exif = "The 35 mm equivalent in the file is 27 mm at every zoom, but the digital zoom beside it is right."
+drags = "A drag further than about 300 pixels is ignored, so 7x needs two."
+missing = "Not known yet: RAW through adb, and how to go back to photo mode from another mode."
