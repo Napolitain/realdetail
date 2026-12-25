@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from realdetail import cameras, site
+from realdetail import cameras, chart, site
 from tests.made_up import Camera
 
 COLOUR = re.compile(r"--c(\d+):light-dark\((#\w+),(#\w+)\)")
@@ -80,5 +80,7 @@ def test_site_holds_no_private_data(tmp_path: Path, monkeypatch: pytest.MonkeyPa
     assert (tmp_path / "site" / "font" / "archivo.woff2").exists()
     assert len([name for name in sizes if name.endswith(".webp")]) >= 3
     assert all((tmp_path / "site" / row["view"]["whole"]).exists() for row in data["rows"])
+    with Image.open(tmp_path / "site" / data["drawing"]["src"]) as drawn:
+        assert np.array_equal(np.asarray(drawn.convert("L")), chart.sheet())
     # Building it again replaces the site.
     assert site.build(tmp_path / "photos", tmp_path / "site") == sizes

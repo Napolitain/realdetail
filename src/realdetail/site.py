@@ -16,7 +16,7 @@ from typing import cast
 
 from PIL import Image
 
-from realdetail import chart
+from realdetail import chart, drawing
 from realdetail.shapes import Point, Report, Row
 
 ROW = (
@@ -38,6 +38,7 @@ ROW = (
         "values",
         "doubt",
         "limit",
+        "hung",
     ),
 )
 # What may be seen, in mm from the middle: the five sheets and a narrow border.
@@ -122,6 +123,11 @@ def build(folder: Path, out: Path) -> dict[str, int]:
     page["problems"] = [f"{len(data['problems'])} photos"] if data["problems"] else []
     page["rows"] = [public(row, out / "pictures") for row in data["rows"]]
     page["printed"] = save(picture(data["printed"]), out / "pictures")
+    # Drawn again, not taken from the report, and without loss.
+    sheet = drawing.picture()
+    name = f"pictures/{hashlib.sha256(sheet).hexdigest()[:20]}.webp"
+    (out / name).write_bytes(sheet)
+    page["drawing"] = drawing.drawing(name)
     # Visitors load nothing from other servers, which would see their addresses.
     shutil.copytree(Path(__file__).with_name("font"), out / "font")
     template = OUTSIDE.sub(f"<style>{FONT}</style>", template)

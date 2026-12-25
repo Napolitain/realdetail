@@ -43,14 +43,31 @@ def test_the_sharpest_or_softest_is_shown_if_asked_for() -> None:
     assert [shown(rows, "", "finished", choice) for choice in ("fair", "sharp", "soft")] == ["middle", "sharp", "soft"]
 
 
+@pytest.mark.skipif(NODE is None, reason="needs Node.js")
+@pytest.mark.parametrize(
+    ("zoom", "want", "nearest"),
+    [(35, "straight", 36), (50, "long", 48), (28, "straight", 36), (24, None, 36), (230, None, 48)],
+)
+def test_corners_are_only_from_photos_close_to_the_zoom(zoom: int, want: str | None, nearest: int) -> None:
+    rows = [
+        photo("straight", 2000, 0.1, focal=36) | {"corners": ["a"]},
+        photo("sharp", 3000, 0.9, focal=36) | {"corners": ["a"]},
+        photo("long", 2000, 0.1, focal=48) | {"corners": ["a"]},
+        photo("no corners", 2000, 0.1, focal=zoom) | {"corners": None},
+    ]
+    run = f"const f=cornered({json.dumps(rows)},{zoom},'finished',new Set(),'fair');"
+    found = json.loads(in_page(run + "console.log(JSON.stringify([f.r?f.r.name:null,f.top]))"))
+    assert found == [want, nearest]
+
+
 def shown(rows: list[dict[str, object]], usual: str, kind: str, choice: str) -> str:
+    return in_page(RUN, json.dumps([rows, kind, [usual], 35, choice]))
+
+
+def in_page(run: str, *arguments: str) -> str:
+    """What `run` prints after the part of the page that chooses photos."""
     page = Path(site.__file__).with_name("page.html").read_text()
     code = page[page.index("const ALIKE") : page.index("const closest=")]
     assert NODE is not None
-    done = subprocess.run(
-        [NODE, "-e", code + RUN, json.dumps([rows, kind, [usual], 35, choice])],
-        capture_output=True,
-        text=True,
-        check=True,
-    )
+    done = subprocess.run([NODE, "-e", code + run, *arguments], capture_output=True, text=True, check=True)
     return done.stdout.strip()

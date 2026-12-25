@@ -16,7 +16,9 @@ and are the owner's to correct.
 
 | Date | What | Why | Confidence |
 |---|---|---|---|
-| 2026-12-25 | Compare photos with the exact drawing that was printed, never with a smaller copy. | "The absolute most accurate drawing data": comparing with a downsampled one "is not a good idea". | Not stated |
+| 2026-12-25 | Show the original drawing beside the photos wherever photos are compared, also with two cameras. | To judge by eye which camera is closest to the print, to spot invented detail, and to show what the score is measured against. | High |
+| 2026-12-25 | The corners show only photos close to the chosen zoom, and say so if there are none. | A 35 mm photo at every zoom "seems broken". | High |
+| 2026-12-25 | Compare photos with the exact drawing that was printed, never with a smaller copy. | "The absolute most accurate drawing data": comparing with a downsampled one "is not a good idea". | High |
 | 2026-12-24 | Of a burst on the Panasonic TZ7, use one photo: the one with the longest shutter time. | In a burst, the camera may have "cheated". Its photos are nearly duplicates. | Not stated |
 | 2026-12-24 | A menu on the page changes which of several photos is shown: the fairest (as below, the default), the sharpest or the softest. | "It is still good we can change policy." | Not stated |
 | 2026-12-24 | If a camera has several photos of one zoom, the page shows the one with the better setup: angle, tilt and distance first, then a shutter time that is not too slow, then the median in real detail. | "More neutral config". It does not have to be the sharpest, and does not have to avoid it either. | "Usually good" |
@@ -58,7 +60,7 @@ and are the owner's to correct.
 | 2026-12-24 | The public site holds no people, places (GPS) or other personal data. Its pictures show only the chart. | Privacy. | High: "absolutely" |
 | 2026-12-24 | A private version, on our own network, keeps everything, with people and places. | It is only for us, and more data is useful. | High |
 | 2026-12-24 | One line for each camera, with menus for its lens and its aperture. | More lenses will come, and f/2.8 and f/5.6 should be easy to compare. | High |
-| 2026-12-25 | The public address is `realdetail.triomphant.dev`. The `workers.dev` address keeps working. | Suggested as a neutral address for a project, and accepted. | Not stated |
+| 2026-12-25 | The public address is `realdetail.triomphant.dev`. The `workers.dev` address keeps working. | Suggested as a neutral address for a project, and accepted. | Medium |
 | 2026-12-24 | Host it as a Cloudflare Worker that only serves files. | It works the same way as another site of ours, and Cloudflare recommends it for new sites. | High |
 | 2026-12-24 | Made mainly for ourselves: public to read, with short notes and no promises. | Reason not given. | Medium |
 | 2026-12-23 | Show many charts, and add data and metrics over time. | "Charts and graphs are great." | High |

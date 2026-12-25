@@ -252,6 +252,7 @@ src/realdetail/sheet.py      where a camera stood, from the chart
 src/realdetail/stance.py     how one photo was taken: position, angle, light
 src/realdetail/light.py      lux from exposure, and groups of similar light
 src/realdetail/limits.py     the most detail that pixels and a perfect lens would allow
+src/realdetail/drawing.py    the original drawing for the page
 src/realdetail/fair.py       which photos count, by angle and distance
 src/realdetail/sessions.py   when a camera was moved
 src/realdetail/conditions.py the setup of a whole test, and what may have been wrong

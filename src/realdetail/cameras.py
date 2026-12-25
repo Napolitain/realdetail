@@ -25,7 +25,7 @@ from typing import NamedTuple, cast
 
 import numpy as np
 
-from realdetail import chart, limits, page, photos, sharpness
+from realdetail import chart, drawing, limits, page, photos, sharpness
 from realdetail.fair import ALIKE, Placement, best, error
 from realdetail.fair import typical as typical_error
 from realdetail.photos import COLUMNS, CURVES, FINISHED, LINES, RAW, REAL, SMALL, VALUES
@@ -452,6 +452,12 @@ def document(rows: list[Row], problems: list[Failure], folder: Path, light: str)
     return [*lines, ""]
 
 
+class Page(Report):
+    """The data in report.html, with what the page itself draws."""
+
+    drawing: drawing.Drawing
+
+
 def printed() -> str:
     """The same part as it was printed."""
     left, top, width, height = (round(side * page.DOTS) for side in page.PIECE)
@@ -489,7 +495,7 @@ def write(
     """Writes report.html."""
     file = folder / "notes.md"
     notes = [line[2:] for line in file.read_text().splitlines() if line[:2] == "- "] if file.exists() else []
-    data: Report = {
+    data: Page = {
         "cameras": list(lines_of(rows, names)),
         "grid": sharpness.GRID.tolist(),
         "rows": rows,
@@ -497,6 +503,7 @@ def write(
         "problems": [f"{names.get(p.camera, {}).get('name', p.camera)}, {p.path.name}: {p.problem}" for p in problems],
         "titles": titles,
         "printed": printed(),
+        "drawing": drawing.drawing(),
     }
     text = json.dumps(data, ensure_ascii=False, default=float).replace("<", "\\u003c")
     template = Path(__file__).with_name("page.html").read_text()
