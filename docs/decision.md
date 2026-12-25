@@ -58,6 +58,7 @@ and are the owner's to correct.
 | 2026-12-24 | The public site holds no people, places (GPS) or other personal data. Its pictures show only the chart. | Privacy. | High: "absolutely" |
 | 2026-12-24 | A private version, on our own network, keeps everything, with people and places. | It is only for us, and more data is useful. | High |
 | 2026-12-24 | One line for each camera, with menus for its lens and its aperture. | More lenses will come, and f/2.8 and f/5.6 should be easy to compare. | High |
+| 2026-12-25 | The public address is `realdetail.triomphant.dev`. The `workers.dev` address keeps working. | Suggested as a neutral address for a project, and accepted. | Not stated |
 | 2026-12-24 | Host it as a Cloudflare Worker that only serves files. | It works the same way as another site of ours, and Cloudflare recommends it for new sites. | High |
 | 2026-12-24 | Made mainly for ourselves: public to read, with short notes and no promises. | Reason not given. | Medium |
 | 2026-12-23 | Show many charts, and add data and metrics over time. | "Charts and graphs are great." | High |

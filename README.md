@@ -210,7 +210,7 @@ What was decided and why is in [docs/decision.md](docs/decision.md).
 
 ## Website
 
-The public site is a Cloudflare Worker that only serves files. It is published by hand, so
+The public site, <https://realdetail.triomphant.dev>, is a Cloudflare Worker that only serves files. It is published by hand, so
 that its pictures are looked at first and never pass through this repository:
 
 ```sh
