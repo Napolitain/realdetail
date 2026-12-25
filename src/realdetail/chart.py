@@ -43,6 +43,7 @@ PAPERS = {
     "letter": Paper("US Letter", 279.4, 215.9, 279.4 / 297),
     "a3": Paper("A3", 420, 297, 420 / 297),
 }
+FINE = 600 / 25.4  # dots per mm of the A4 sheet that is printed
 NAMES = ["top left", "top right", "bottom left", "bottom right", "centre"]
 
 
@@ -207,15 +208,20 @@ def instructions(paper: str) -> Image.Image:
     return page.convert("1")
 
 
+def printed() -> NDArray[np.uint8]:
+    """The drawing exactly as it is sent to the printer, with FINE dots per mm."""
+    # Printed edges must be finer than the photo's pixels, so draw the shapes at 600 dpi.
+    fine = sheet().repeat(2, axis=0).repeat(2, axis=1)
+    draw_shapes(fine, FINE)
+    return fine
+
+
 def make(path: Path, paper: str = "a4", board: bool = False) -> None:
     """Writes the instructions and the five sheets, and the grey steps for the outdoor board.
 
     Every paper has the same drawing, larger or smaller.
     """
-    # Printed edges must be finer than the photo's pixels, so draw the shapes at 600 dpi.
-    fine = sheet().repeat(2, axis=0).repeat(2, axis=1)
-    draw_shapes(fine, 600 / 25.4)
-    drawn = Image.fromarray(fine)
+    drawn = Image.fromarray(printed())
     dots = 600 / PAPERS[paper].size  # for each inch of this paper
     size = (round(PAPERS[paper].width / 25.4 * dots), round(PAPERS[paper].height / 25.4 * dots))
     place = ((size[0] - drawn.width) // 2, (size[1] - drawn.height) // 2)

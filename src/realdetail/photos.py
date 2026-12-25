@@ -89,14 +89,10 @@ def finished(path: Path) -> Developed:
 
 
 @functools.lru_cache(maxsize=1)
-def drawing() -> Floats:
-    """The printed sheet, 6 dots per mm."""
-    page = chart.sheet() / 255
-    size = (chart.SHEET[0] * 6, chart.SHEET[1] * 6)
-    from PIL import Image
-
-    small = Image.fromarray((page * 255).astype(np.uint8)).resize(size, Image.Resampling.BOX)
-    return np.asarray(small, np.float32) / 255
+def drawing() -> NDArray[np.uint8]:
+    """The printed sheet with every dot that was sent to the printer. A coarser copy would hold less
+    than a photo of a long zoom, which would then seem to show less than it does."""
+    return chart.printed()
 
 
 def texture(raw: Floats, found: Found) -> tuple[Floats, Floats] | None:
@@ -121,7 +117,7 @@ def texture(raw: Floats, found: Found) -> tuple[Floats, Floats] | None:
     if tall < 0:
         return None
     # Average the drawing over the area of a pixel.
-    printed = smooth_drawing(round(6 / scale, 2))
+    printed = smooth_drawing(dots_in_pixel(scale))
     cross, blocks = np.zeros((block, block), complex), 0
     plain, own = np.zeros((block, block)), np.zeros((block, block))
     for down in np.linspace(-tall, tall, 5):
@@ -152,8 +148,8 @@ def matched(
     right and down to fit, or None if it does not fit."""
     place = np.stack(
         [
-            (below * along[0] - across * along[1] + chart.SHEET[1] / 2) * 6 - 0.5,
-            (across * along[0] + below * along[1] + chart.SHEET[0] / 2) * 6 - 0.5,
+            (below * along[0] - across * along[1] + chart.SHEET[1] / 2) * chart.FINE - 0.5,
+            (across * along[0] + below * along[1] + chart.SHEET[0] / 2) * chart.FINE - 0.5,
         ]
     )
 
@@ -161,7 +157,7 @@ def matched(
 
     def moved(step: Floats) -> Floats:
         change = np.array([step[1] * along[0] - step[0] * along[1], step[0] * along[0] + step[1] * along[1]])
-        return place + change[:, None, None] * 6 / scale
+        return place + change[:, None, None] * chart.FINE / scale
 
     def drawn() -> Floats:
         return ndimage.map_coordinates(printed, place, order=1, mode="nearest")
@@ -198,9 +194,15 @@ def filled_green(raw: Floats) -> Floats:
     return np.where(known, raw, around)
 
 
-@functools.lru_cache(maxsize=4)
-def smooth_drawing(size: float) -> Floats:
-    return ndimage.uniform_filter(drawing(), max(round(size), 1))
+def dots_in_pixel(scale: float) -> int:
+    """How many printed dots lie side by side in one pixel of a photo with `scale` pixels per mm."""
+    return max(round(chart.FINE / scale), 1)
+
+
+@functools.lru_cache(maxsize=1)  # 140 MB each
+def smooth_drawing(size: int) -> Floats:
+    """The drawing, averaged over the area of a pixel that is `size` dots wide."""
+    return ndimage.uniform_filter(drawing(), size, output=np.float32) / 255
 
 
 def from_far(raw: Floats, middle: Found) -> tuple[float, Floats] | None:

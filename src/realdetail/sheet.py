@@ -46,7 +46,7 @@ def pieces(raw: Floats, middle: Found) -> tuple[Floats, Floats]:
         return np.array(seen), np.array(drawn)
     height, width = raw.shape
     full = green_of(raw)
-    printed = photos.smooth_drawing(round(6 / scale, 2))
+    printed = photos.smooth_drawing(photos.dots_in_pixel(scale))
     rows, columns = np.mgrid[0:block, 0:block].astype(float)
     for y in np.linspace(-tall, tall, DOWN):
         for x in np.linspace(-wide, wide, ACROSS):

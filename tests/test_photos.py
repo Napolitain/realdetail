@@ -3,10 +3,11 @@ from pathlib import Path
 
 import numpy as np
 from PIL import Image
+from scipy import ndimage
 
-from realdetail import cameras, chart, faults, photos
+from realdetail import cameras, chart, faults, photos, quality, raw
 from realdetail.shapes import Found, Point, Values
-from tests.made_up import Camera, measured, near, value
+from tests.made_up import Camera, measured, middle_of, near, value
 
 
 def test_real_detail_from_far_away() -> None:
@@ -121,3 +122,14 @@ def test_a_photo_without_all_outer_sheets_is_still_measured(tmp_path: Path) -> N
     found = measured(tmp_path / "a.jpg")
     assert found["values"].get("centre") is not None
     assert "corners" not in found
+
+
+def test_a_faultless_long_zoom_gets_nearly_all_that_its_pixels_can_hold() -> None:
+    """A photo with 12 pixels per mm is finer than a coarse copy of the drawing would be."""
+    page = chart.printed()
+    seen = ndimage.uniform_filter(page, 2, output=np.float32)[::2, ::2] / 255 * 0.8 + 0.05
+    seen = seen[: len(seen) // 2 * 2, : seen.shape[1] // 2 * 2]
+    middle, _ = middle_of(faults.planes(seen)[1])
+    curves = photos.texture(raw.with_green(seen, seen), middle)
+    assert curves is not None
+    assert quality.falls_below(curves[1]) > 0.45
