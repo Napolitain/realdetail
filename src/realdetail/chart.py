@@ -8,15 +8,18 @@ sheets fill the gaps, because the board is brown and noise is measured on plain 
 """
 
 import math
+from collections.abc import Iterable
 from pathlib import Path
 from typing import NamedTuple
 
 import numpy as np
 from numpy.typing import NDArray
 from PIL import Image, ImageDraw
-from scipy import ndimage, signal
+from scipy import fft, ndimage
 
 from realdetail.shapes import Floats, Found, Point
+
+type Spectrum = NDArray[np.complexfloating]
 
 SHEET = (297, 210)  # mm
 SPAN = (1200, 800)  # mm between disc centres
@@ -43,6 +46,7 @@ PAPERS = {
     "letter": Paper("US Letter", 279.4, 215.9, 279.4 / 297),
     "a3": Paper("A3", 420, 297, 420 / 297),
 }
+ROOMS = (16, 40, 100, 240)  # pixels around the searched area: a few sizes, so that transforms are shared
 FINE = 600 / 25.4  # dots per mm of the A4 sheet that is printed
 NAMES = ["top left", "top right", "bottom left", "bottom right", "centre"]
 
@@ -278,16 +282,35 @@ def template(radius: float) -> tuple[Floats, Floats]:
     return shape, inside.astype(float)
 
 
-def likeness(image: Floats, radius: float) -> Floats:
-    """How much each place looks like the disc, from -1 to 1."""
-    shape, inside = template(radius)
+def likenesses(image: Floats, radii: Iterable[float], area: tuple[slice, slice]) -> list[Floats]:
+    """How much each place in `area` looks like a disc of each radius, from -1 to 1.
 
-    def total(values: Floats, weights: Floats) -> Floats:
-        return signal.fftconvolve(values, weights[::-1, ::-1], mode="same")
-
-    count = inside.sum()
-    spread = total(image**2, inside) - total(image, inside) ** 2 / count
-    return total(image, shape) / np.sqrt(np.maximum(spread, 1e-6) * (shape**2).sum())
+    The transforms of the photo are shared by all radii, and only the part of it that counts is used.
+    """
+    rows, columns = area
+    # Also for the photo: with 32 bits, places in even areas would be wrong by up to 0.2.
+    image = image.astype(np.float64)
+    ready: dict[int, tuple[int, int, list[int], Spectrum, Spectrum]] = {}
+    found = []
+    for radius in radii:
+        shape, inside = template(radius)
+        reach = len(shape) // 2
+        room = next((size for size in ROOMS if size >= reach), reach)
+        if room not in ready:
+            top, left = max(rows.start - room, 0), max(columns.start - room, 0)
+            part = image[top : rows.stop + room, left : columns.stop + room]
+            size = [fft.next_fast_len(side + 2 * room, real=True) for side in part.shape]
+            ready[room] = (top, left, size, fft.rfft2(part, size), fft.rfft2(part**2, size))
+        top, left, size, plain, squared = ready[room]
+        down, across = rows.start - top + reach, columns.start - left + reach
+        used = (slice(down, down + rows.stop - rows.start), slice(across, across + columns.stop - columns.start))
+        disc, ring = (fft.rfft2(weights[::-1, ::-1], size) for weights in (shape, inside))
+        total, squares, alike = (
+            fft.irfft2(one * other, size)[used] for one, other in ((plain, ring), (squared, ring), (plain, disc))
+        )
+        spread = squares - total**2 / inside.sum()
+        found.append(alike / np.sqrt(np.maximum(spread, 1e-6) * (shape**2).sum()))
+    return found
 
 
 def locate(green: Floats) -> Found:
@@ -298,7 +321,8 @@ def locate(green: Floats) -> Found:
     small = small / max(float(np.percentile(small, 95)), 1e-6)
     rows, columns = small.shape
     expected = columns * FILLED / SPAN[0] * DISC
-    best = np.max([likeness(small, expected * scale) for scale in (0.75, 0.87, 1, 1.15, 1.3)], axis=0)
+    radii = [expected * scale for scale in (0.75, 0.87, 1, 1.15, 1.3)]
+    best = np.max(likenesses(small, radii, (slice(0, rows), slice(0, columns))), axis=0)
     top, left = slice(0, round(rows * 0.42)), slice(0, round(columns * 0.42))
     low, right = slice(round(rows * 0.58), rows), slice(round(columns * 0.58), columns)
     middle = (slice(round(rows * 0.3), round(rows * 0.7)), slice(round(columns * 0.3), round(columns * 0.7)))
@@ -328,7 +352,7 @@ def locate_middle(green: Floats) -> Found | None:
     middle = (slice(rows // 4, rows * 3 // 4), slice(columns // 4, columns * 3 // 4))
     # The visible part of the wall may be from 0.2 to 6 m wide.
     widths = np.geomspace(200, 6000, 41)
-    likely = [likeness(small, columns / wide * DISC)[middle] for wide in widths]
+    likely = likenesses(small, columns / widths * DISC, middle)
     corner = (middle[0].start, middle[1].start)
     for best in np.argsort([-part.max() for part in likely]):
         part = likely[best]
