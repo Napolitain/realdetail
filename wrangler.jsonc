@@ -4,7 +4,11 @@
     "name": "realdetail",
     "compatibility_date": "2026-12-22",
     // Cloudflare makes the DNS record and the certificate. The workers.dev address keeps working.
-    "routes": [{ "pattern": "realdetail.triomphant.dev", "custom_domain": true }],
+    // The first address is the main one, and `realdetail site --address` names it to search engines.
+    "routes": [
+        { "pattern": "realdetail.mxboucher.me", "custom_domain": true },
+        { "pattern": "realdetail.triomphant.dev", "custom_domain": true }
+    ],
     "workers_dev": true,
     "preview_urls": false,
     "assets": {

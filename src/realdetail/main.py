@@ -25,6 +25,7 @@ def main(arguments: list[str] | None = None) -> int:
     for command in (folder, past):
         command.add_argument("--light-from", type=Path, help="earlier test of several cameras, to correct the lux")
     web = commands.add_parser("site", help="build the public website of a measured folder, without private data")
+    web.add_argument("--address", help="the main address if there are several, such as https://example.org")
     web.add_argument("folder", type=Path)
     web.add_argument("out", type=Path)
     shifted = commands.add_parser("merge", help="merge a Pixel Shift burst of 16 RAW photos into one photo")
@@ -61,7 +62,7 @@ def main(arguments: list[str] | None = None) -> int:
         detail.write_all(options.folder.expanduser())
         print(f"Wrote the charts to {options.folder}")
     elif options.command == "site":
-        sizes = site.build(options.folder.expanduser(), options.out.expanduser())
+        sizes = site.build(options.folder.expanduser(), options.out.expanduser(), options.address)
         print(f"Wrote {len(sizes)} files, {sum(sizes.values()) / 1e6:.1f} MB, to {options.out}")
     elif options.command in ("shoot", "merge"):
         return _run_shoot(options) if options.command == "shoot" else _run_merge(options)

@@ -20,7 +20,7 @@ FOLDER is the test, and BEFORE a new folder outside the repository.
    more. If it stops because remembered values are wrong, do not publish: find out why first.
 4. **Compare:** `uv run realdetail compare BEFORE FOLDER --only changes`. Explain every change of
    a photo that was there before. If there is no reason for it, stop and find out.
-5. **Build:** `uv run realdetail site FOLDER site`. Open the page and look at the pictures of new cameras:
+5. **Build:** `uv run realdetail site FOLDER site --address https://realdetail.mxboucher.me`. Open the page and look at the pictures of new cameras:
    only the chart, nobody and nothing of the home.
 6. **Private site:** run the person's own script for it, if they have one.
 7. **Public site:** show what is new, and ask. Only after a yes: `wrangler deploy`, then load the public page

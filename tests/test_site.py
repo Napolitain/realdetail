@@ -84,3 +84,13 @@ def test_site_holds_no_private_data(tmp_path: Path, monkeypatch: pytest.MonkeyPa
         assert np.array_equal(np.asarray(drawn.convert("L")), chart.sheet())
     # Building it again replaces the site.
     assert site.build(tmp_path / "photos", tmp_path / "site") == sizes
+    assert "canonical" not in (tmp_path / "site" / "_headers").read_text()
+    site.build(tmp_path / "photos", tmp_path / "site", "https://photos.example.org")
+    headers = (tmp_path / "site" / "_headers").read_text()
+    assert headers == site.HEADERS + '/\n  Link: <https://photos.example.org/>; rel="canonical"\n'
+
+
+@pytest.mark.parametrize("address", ["example.org", "http://example.org", "https://a.org/\n  X: y", "https://a.org/b"])
+def test_only_a_plain_address_can_be_the_main_one(tmp_path: Path, address: str) -> None:
+    with pytest.raises(site.Unsafe, match="not an address"):
+        site.build(tmp_path, tmp_path / "site", address)

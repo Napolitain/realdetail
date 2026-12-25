@@ -104,8 +104,13 @@ def public(row: Row, folder: Path) -> dict[str, object]:
     }
 
 
-def build(folder: Path, out: Path) -> dict[str, int]:
-    """Writes the website of a measured `folder` to `out`, and returns the size of each file."""
+def build(folder: Path, out: Path, address: str | None = None) -> dict[str, int]:
+    """Writes the website of a measured `folder` to `out`, and returns the size of each file.
+
+    A site with several addresses names the main one, `address`, so that search engines count them as one.
+    """
+    if address is not None and not ADDRESS.fullmatch(address):
+        raise Unsafe(f"{address} is not an address such as https://example.org")
     template = Path(__file__).with_name("page.html").read_text()
     found = DATA.search((folder / "report.html").read_text())
     if not found:
@@ -119,7 +124,7 @@ def build(folder: Path, out: Path) -> dict[str, int]:
     (out / "pictures").mkdir(parents=True)
     (out / ".realdetail-site").touch()
     (out / ".assetsignore").write_text(".realdetail-site\n.assetsignore\n")
-    (out / "_headers").write_text(HEADERS)
+    (out / "_headers").write_text(HEADERS + (MAIN.format(address=address) if address is not None else ""))
     page: dict[str, object] = {name: data[name] for name in ("cameras", "grid", "wall", "notes", "titles")}
     page["problems"] = [f"{len(data['problems'])} photos"] if data["problems"] else []
     page["rows"] = [public(row, out / "pictures") for row in data["rows"]]
@@ -147,6 +152,10 @@ style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 
 /pictures/*
   Cache-Control: public, max-age=31536000, immutable
 """
+MAIN = """/
+  Link: <{address}/>; rel="canonical"
+"""
+ADDRESS = re.compile(r"https://[a-z0-9-]+(\.[a-z0-9-]+)+")
 PRIVATE = {
     "a file name of a photo": re.compile(r"(IMG_|DSC|PXL_)\d|\bP\d{7}\b|\d{8}_\d{6}"),
     "a folder of a computer": re.compile(r"/(Users|home)/\w"),
