@@ -99,7 +99,7 @@ def test_whole_report() -> None:
         "no light without the file", int(cameras.lux_of(Path("one/a.jpg"), {}) is None and '"lux": null' in page), 1, 0
     )
     near("light is on the page", int('"lux": 20000' in lit), 1, 0)
-    near("the page has the data and pictures", int("made-up" in page and page.count("data:image/") == 8), 1, 0)
+    near("the page has the data and pictures", int("made-up" in page and page.count("data:image/") == 9), 1, 0)
 
 
 def test_something_else_is_not_taken_for_an_outer_sheet() -> None:
