@@ -63,17 +63,21 @@ def test_corners_are_only_from_photos_close_to_the_zoom(zoom: int, want: str | N
 @pytest.mark.skipif(NODE is None, reason="needs Node.js")
 def test_scores_are_counted_over_the_same_wall() -> None:
     """Three photos with 2 lines per mm of wall, which show 1000, 500 and 200 mm, under misleading names."""
-    values = [{"real": 2.0 * tall, "sensor": 4.0 * tall, "grain": 100 / tall, "kept": 90} for tall in (1000, 500, 200)]
+    values = [
+        {"real": 2.0 * tall, "sensor": 4.0 * tall, "sensor pixels": 3.0 * tall, "grain": 100 / tall, "kept": 90}
+        for tall in (1000, 500, 200)
+    ]
     rows = [
         {"focal": name, "zoom": 50000 / tall, "values": one, "curves": {}}
         for name, tall, one in zip((70, 90, 300), (1000, 500, 200), values, strict=True)
     ]
     run = f"const D={{wall:50000}};console.log(JSON.stringify([tall(100),...{json.dumps(rows)}"
-    run += ".map(r=>{const c=cropped(r,100);return[c.v.real,c.v.sensor,c.v.grain,c.v.kept,c.far]})]))"
+    run += ".map(r=>{const c=cropped(r,100),v=c.v;"
+    run += "return[v.real,v.sensor,v['sensor pixels'],v.grain,v.kept,c.far]})]))"
     wall, wide, same, narrow = json.loads(in_page(run, start="const tall=", end="// Values of the corners", skip=True))
     assert wall == 500
-    assert wide == same == [1000, 2000, 0.2, 90, False]
-    assert narrow == [None, None, None, 90, True]
+    assert wide == same == [1000, 2000, 1500, 0.2, 90, False]
+    assert narrow == [None, None, None, None, 90, True]
 
 
 @pytest.mark.skipif(NODE is None, reason="needs Node.js")

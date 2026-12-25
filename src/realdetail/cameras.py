@@ -2,9 +2,11 @@
 
 FOLDER/names.json may describe the cameras, in the order of their colours:
 {"folder of a camera": {"name": "...", "lenses": [24, 85], "changes lenses": true}}
+{"folder of a phone": {"lenses": [35, 85], "megapixels": {"85": 200}}}
 `lenses` are the real focal lengths of a phone, whose other photos are cropped, or "zoom" for a
 camera with one real lens. On a camera that "changes lenses", each lens that its files name is measured on its own, and
-chosen from a menu on the page. Cameras without photos are listed as still to come.
+chosen from a menu on the page. `megapixels` are those of the sensor behind a lens, if no photo of the test
+has them all. Cameras without photos are listed as still to come.
 FOLDER/notes.md may hold remarks, one on each line starting with "- ". FOLDER/light.json may give
 the light on the wall in lux, for everything or for some folders: {"": 80, "a
 camera/jpeg-outside": 20000}. The name of a group instead of a number, such as "50-150 lux", decides
@@ -52,10 +54,24 @@ STABLE = 0.05  # rounds of a test may differ this much
 DIAGONAL = limits.DIAGONAL
 HEIGHT = 24  # mm, of a full-frame photo
 TALL = "mm of wall in height"
+OWN = 0.08  # how far the zoom of a photo may be from that of a real lens, to be taken as its own
 SAME = 1.0  # %, how far the two ways to measure the scale of a photo may be apart
 # What gets finer in LW/PH if a photo shows more wall, and what gets coarser.
 FINER = ("centre", "peaked", "finest", "texture", "real", "corners", "worst", "letters", "soft 30", "soft 10")
 COARSER = ("halo", "fringes")
+
+
+class Camera(Known, total=False):
+    """One camera in names.json, with the sensors that its files do not tell."""
+
+    megapixels: dict[str, float]
+
+
+class Sensor(NamedTuple):
+    """What a sensor holds behind one real lens."""
+
+    rows: float
+    tall: float  # mm of wall that they show
 
 
 class Key(NamedTuple):
@@ -171,6 +187,9 @@ def report(folder: Path, distance: float, places: Mapping[str, Placement] | None
         }
         grains = {key: job.result() for key, job in pairs.items()}
     rows = [row(key, fair[key], grains.get(key), distance) for key, _ in groups]
+    behind = sensors(fair, names)
+    for r, items in zip(rows, fair.values(), strict=True):
+        r["values"]["sensor pixels"] = used(behind.get(lens_of(items[0])), r["tall"])
     for r, (_, items) in zip(rows, groups, strict=True):
         r["left"] = len(items) - r["photos"]
     problems = [failure for result in results if (failure := failed(result, folder)) is not None]
@@ -253,7 +272,7 @@ def unstable(items: Sequence[Taken], score: str) -> bool:
 def described(
     result: Measured,
     folder: Path,
-    names: dict[str, Known],
+    names: dict[str, Camera],
     typed: Mapping[str, float | str],
     places: Mapping[str, Placement],
 ) -> Item:
@@ -324,6 +343,33 @@ def on_same_wall(items: list[Item]) -> tuple[list[Item], float]:
 def second(rows: list[Row]) -> dict[str, str]:
     """The titles of the values of chart 2, if any photo shows it."""
     return SECOND if any(r["values"].get(name) is not None for r in rows for name in SECOND) else {}
+
+
+def lens_of(item: Item) -> tuple[str, float]:
+    """One real lens of a camera. Its true focal length stays the same with digital zoom."""
+    return item["camera"], round(limits.true_focal(item["path"]), 1)
+
+
+def sensors(groups: Mapping[Key, Sequence[Item]], names: Mapping[str, Camera]) -> dict[tuple[str, float], Sensor]:
+    """The sensor behind every real lens in `lenses`, from the photos at its own zoom."""
+    found: dict[tuple[str, float], list[Sensor]] = defaultdict(list)
+    for key, items in groups.items():
+        for item in items:
+            mm = next((mm for mm in item["lenses"] if abs(key.focal / mm - 1) < OWN), None)
+            if mm is not None and lens_of(item)[1]:
+                stated = names.get(item["camera"], Camera()).get("megapixels", {}).get(f"{mm:g}")
+                rows = limits.sensor_rows(item["lines"], item["megapixels"], stated)
+                found[lens_of(item)].append(Sensor(rows, item["tall"]))
+    # Many phones save more pixels in some modes than in others.
+    return {
+        name: Sensor(max(one.rows for one in some), float(np.median([one.tall for one in some])))
+        for name, some in found.items()
+    }
+
+
+def used(sensor: Sensor | None, tall: float) -> float | None:
+    """The rows of a sensor that see as much of the wall as a photo shows."""
+    return None if sensor is None else sensor.rows * tall / sensor.tall
 
 
 def row(key: Key, items: list[Item], grain: Noise | None, distance: float) -> Row:
@@ -526,12 +572,12 @@ def printed() -> str:
     return page.jpeg(sheet[y : y + height, x : x + width] * 0.9)
 
 
-def known_cameras(folder: Path) -> dict[str, Known]:
+def known_cameras(folder: Path) -> dict[str, Camera]:
     file = folder / "names.json"
-    return cast("dict[str, Known]", json.loads(file.read_text())) if file.exists() else {}
+    return cast("dict[str, Camera]", json.loads(file.read_text())) if file.exists() else {}
 
 
-def lines_of(rows: list[Row], names: dict[str, Known]) -> Iterator[Line]:
+def lines_of(rows: list[Row], names: dict[str, Camera]) -> Iterator[Line]:
     """One line of the page for each camera, or for each lens of a camera that changes lenses."""
     for camera in dict.fromkeys([*names, *(r["camera"] for r in rows)]):
         about = names.get(camera, {"name": camera.replace("-", " ")})
@@ -548,7 +594,7 @@ def write(
     rows: list[Row],
     problems: list[Failure],
     titles: dict[str, str],
-    names: dict[str, Known],
+    names: dict[str, Camera],
     distance: float,
 ) -> None:
     """Writes report.html."""

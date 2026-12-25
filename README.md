@@ -215,11 +215,15 @@ changes scores above about 4 lines per mm of paper, but it does so for every cam
 
 ## Limits of pixels and lens
 
-Next to real detail, the page and `all-values.csv` give two limits. *Pixels*: a photo cannot hold more
-lines than it has rows of pixels. *Perfect lens*: even one without faults blurs, because light bends at its
+Next to real detail, the page and `all-values.csv` give three limits. *Pixels in the file*: a photo cannot hold
+more lines than it has rows of pixels. *Sensor pixels used*: with digital zoom, a phone uses a part of its sensor
+and enlarges it, so fewer rows count than the file has. They are worked out for the `lenses` in `names.json`, from
+the largest photo at the zoom of the lens itself; `megapixels` there gives the sensor if no photo has them all.
+A phone that combines several photos can pass this limit. No sensor of colour pixels reaches its rows fully: each
+pixel sees one colour, and in many phones 4 or 16 neighbours share it. *Perfect lens*: even one without faults blurs, because light bends at its
 aperture. That limit is where 10% of the contrast is left in green light, from the focal length, the
 aperture and what the photo shows. Contrast fades slowly, so it is no sharp border. In the zoom chart,
-point at the line of a camera to see both.
+point at the line of a camera to see them.
 
 ## Remembered values
 
