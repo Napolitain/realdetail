@@ -27,11 +27,13 @@ from realdetail.stance import Seen
 
 FOCUS = 1.5  # seconds for the camera to focus after a tap
 OPENED = 3  # seconds for the camera app to start
+CHOSEN = 0.5  # seconds after each touch that chooses the mode
 TRIES = 3  # for one photo, before asking the person
 ZOOM = 0.05  # how far the zoom of a photo may be from the plan
 SOFTER = 0.75  # least edge sharpness, compared with the best photo of the step
 WAITS = 60  # looks at the phone, 0.6 s apart, for the files of one photo
 STEADY = 6  # looks without a change: a vivo replaces its quick first version after up to 2.6 s
+CALM = 10  # the same for a single photo, whose looks are only 0.4 s apart
 AROUND = 220  # mm around the disc of the middle sheet
 MOVED = 0.25  # change of brightness that counts as something new in the view
 TOLERANCE = {"light": 0.05, "distance": 0.01, "tilt": 1.0, "real": 0.03}
@@ -207,21 +209,25 @@ class Phone:
         self.folders = [test, *(test.with_name(test.name + end) for end in ("-not-used", "-reference", "-check"))]
         self.ledger = test / device.folder / "copied-from-phone.jsonl"
 
+    def in_front(self) -> bool:
+        """Whether the camera app is in front, and not another app or the lock screen."""
+        windows = self.adb("adb", "shell", "dumpsys", "window")
+        return any("mCurrentFocus" in line and self.device.app in line for line in windows.splitlines())
+
     def tap(self, *touch: int) -> None:
         """Taps or swipes in the camera app, and nothing if another app or the lock screen is in front."""
-        front = self.adb("adb", "shell", "dumpsys", "window")
-        if not any("mCurrentFocus" in line and self.device.app in line for line in front.splitlines()):
+        if not self.in_front():
             raise Problem(f"open the camera app on {self.device.name}, and keep the screen on")
         self.adb("adb", "shell", "input", *burst.gesture(touch).split())
 
     def open(self) -> None:
         """Opens the camera app in the right mode, if the plan says how."""
-        if self.device.start:
+        if self.device.start and not self.in_front():
             self.adb("adb", "shell", "am", "start", "-n", self.device.start)
             time.sleep(OPENED)
         for touch in self.device.setup:
             self.tap(*touch)
-            time.sleep(1)
+            time.sleep(CHOSEN)
 
     def listed(self) -> dict[str, tuple[int, int]]:
         """Size and time of all photos, by path. Hidden folders only hold unfinished ones on some phones."""
@@ -393,7 +399,7 @@ class Phone:
             # RAW files often come some seconds after the finished photo.
             complete = not settings.missing([Path(path) for path in new], self.device.files) or turn == WAITS - 1
             same = same + 1 if new and new == last else 0
-            if same >= STEADY and complete:
+            if same >= CALM and complete:
                 return self.copied(new, folder, start, zone)
             last = new
         raise Problem(f"{self.device.name} took no photo")

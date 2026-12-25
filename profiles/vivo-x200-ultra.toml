@@ -5,6 +5,17 @@ how = "phone"
 match_model = "V2454A"
 match_manufacturer = "vivo"
 app = "com.android.camera/"
+start = "com.android.camera/.CameraActivity"
+# The app opens in the last mode used, and the row of modes moves with it. Swipes bring the row to
+# its first mode from any other one; from there Snapshot and then Photo are always at the same place.
+setup = [
+    [200, 2448, 1300, 2448, 300],
+    [200, 2448, 1300, 2448, 300],
+    [200, 2448, 1300, 2448, 300],
+    [200, 2448, 1300, 2448, 300],
+    [1239, 2448],
+    [1330, 2448],
+]
 screen = [832, 0, 2752, 1440]  # where the live picture is
 files = ["jpeg"]
 
@@ -25,4 +36,6 @@ steps = [
 
 [notes]
 source = "The plan of the outdoor test of 2026-12-24, which took photos with these taps."
-missing = "Not known yet: how to open the app and choose the mode (`start`, `setup`), and whether RAW, HEIF or 10 bits work."
+explored = "2026-12-25, camera app 13.0.47.748: opening the app and choosing photo mode, from a closed app and from other modes."
+processing = "The phone replaces a photo with its finished version about 3 s after taking it."
+missing = "Not known yet: whether RAW, HEIF or 10 bits work. A locked phone has to be unlocked by hand."

@@ -162,7 +162,7 @@ def test_opening_the_app_and_swiping(monkeypatch: pytest.MonkeyPatch, tmp_path: 
 
     def adb(*words: str, seconds: float = 0) -> str:
         if words[2] == "dumpsys":
-            return "mCurrentFocus=Window{1 u0 camera.app/.Main}"
+            return f"mCurrentFocus=Window{{1 u0 {'camera.app' if sent else 'home.app'}/.Main}}"
         sent.append(" ".join(words[2:]))
         return ""
 
@@ -174,3 +174,5 @@ def test_opening_the_app_and_swiping(monkeypatch: pytest.MonkeyPatch, tmp_path: 
     session.begin(device, phone)
     phone.prepare(step)
     assert sent == ["am start -n camera.app/.Main", "input tap 5 6", "input swipe 1 2 3 4 300"]
+    phone.open()  # already in front: not started again, but still put into the right mode
+    assert sent[3:] == ["input tap 5 6"]

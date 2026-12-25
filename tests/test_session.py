@@ -242,7 +242,7 @@ def test_phone_keeps_its_photos_if_the_plan_says_so(tmp_path: Path) -> None:
 
 def test_phone_waits_for_the_finished_version_of_a_photo(tmp_path: Path) -> None:
     android = Android()
-    android.finished = 5  # the size stayed the same for a while before
+    android.finished = 9  # the size stayed the same for almost 3 s before, as on a vivo
     [file] = session.Phone(plan(tmp_path).cameras[0], tmp_path, android).shoot(tmp_path)
     assert file.read_bytes() == b"finished"
 
