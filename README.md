@@ -176,6 +176,13 @@ Keep the printed sheets, mark the place of the tripod, use the same lamps, and b
 daylight. Do not put a step right where a phone changes its processing, such as 1.5x on the
 Samsung S26 Ultra: test on both sides of it.
 
+## Ink
+
+Ink spreads, so everything black is a little larger on paper than in the drawing. At long zooms cameras see
+that. Photos are therefore compared with the drawing plus 0.03 mm of ink with slightly rounded corners
+(`ink.py`), as measured on close-ups of two sheets from one printer. Another printer can differ, which
+changes scores above about 4 lines per mm of paper, but it does so for every camera alike.
+
 ## Limits of pixels and lens
 
 Next to real detail, the page and `all-values.csv` give two limits. *Pixels*: a photo cannot hold more

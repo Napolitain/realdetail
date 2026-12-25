@@ -10,7 +10,7 @@ import numpy as np
 from numpy.typing import NDArray
 from scipy import ndimage
 
-from realdetail import chart, faults, page, quality, sharpness
+from realdetail import chart, faults, ink, page, quality, sharpness
 from realdetail.raw import Developed, Unreadable, colours_of, developed, green_of, load
 from realdetail.shapes import Edge, Floats, Found, Measured, Noise, Point, Unmeasured, Values
 
@@ -90,9 +90,10 @@ def finished(path: Path) -> Developed:
 
 @functools.lru_cache(maxsize=1)
 def drawing() -> NDArray[np.uint8]:
-    """The printed sheet with every dot that was sent to the printer. A coarser copy would hold less
-    than a photo of a long zoom, which would then seem to show less than it does."""
-    return chart.printed()
+    """The printed sheet with every dot that was sent to the printer, and with the ink that spreads around
+    them. A coarser copy, or one without the ink, would hold less than a photo of a long zoom, which would
+    then seem to show less than it does."""
+    return ink.spread(chart.printed())
 
 
 def texture(raw: Floats, found: Found) -> tuple[Floats, Floats] | None:

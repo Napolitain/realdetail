@@ -5,7 +5,7 @@ import numpy as np
 from PIL import Image
 from scipy import ndimage
 
-from realdetail import cameras, chart, faults, photos, quality, raw
+from realdetail import cameras, chart, faults, ink, photos, quality, raw
 from realdetail.shapes import Found, Point, Values
 from tests.made_up import Camera, measured, middle_of, near, value
 
@@ -126,7 +126,7 @@ def test_a_photo_without_all_outer_sheets_is_still_measured(tmp_path: Path) -> N
 
 def test_a_faultless_long_zoom_gets_nearly_all_that_its_pixels_can_hold() -> None:
     """A photo with 12 pixels per mm is finer than a coarse copy of the drawing would be."""
-    page = chart.printed()
+    page = ink.spread(chart.printed())
     seen = ndimage.uniform_filter(page, 2, output=np.float32)[::2, ::2] / 255 * 0.8 + 0.05
     seen = seen[: len(seen) // 2 * 2, : seen.shape[1] // 2 * 2]
     middle, _ = middle_of(faults.planes(seen)[1])
