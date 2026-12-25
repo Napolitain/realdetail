@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from realdetail import site
+from realdetail import light, site
 
 NODE = shutil.which("node")
 RUN = "const [rows,kind,like,top,choice]=JSON.parse(process.argv[1]);console.log(fairest(rows,kind,"
@@ -102,3 +102,14 @@ def in_page(
     assert NODE is not None
     done = subprocess.run([NODE, "-e", code + run, *arguments], capture_output=True, text=True, check=True)
     return done.stdout.strip()
+
+
+@pytest.mark.skipif(NODE is None, reason="needs Node.js")
+def test_every_group_of_light_is_a_scenario_from_dark_to_bright() -> None:
+    names = [light.named(f"{low}-{high}") for low, high in light.GROUPS]
+    mixed = [names[-1], "about 400 lux", "unknown light", *names[:-1]]
+    run = f"console.log(JSON.stringify([Object.keys(SCENES),{json.dumps(mixed)}"
+    run += ".sort((a,b)=>brightness(a)-brightness(b))]))"
+    known, ordered = json.loads(in_page(run, start="// What the groups of light", end="const lamp="))
+    assert known == names
+    assert ordered == ["unknown light", *names[:-1], "about 400 lux", names[-1]]
