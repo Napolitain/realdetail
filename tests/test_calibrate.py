@@ -3,8 +3,9 @@ from pathlib import Path
 from typing import override
 
 import pytest
+from PIL import Image
 
-from realdetail import calibrate, check, main, outside, profiles, session
+from realdetail import calibrate, check, compare, main, outside, profiles, session, stance
 from realdetail.shapes import Floats
 from realdetail.stance import Seen
 from tests.made_up import Camera
@@ -211,3 +212,80 @@ def test_profiles_are_listed_with_what_is_connected(
     assert "connected: vivo V2454A: vivo-x200-ultra" in said
     assert "connected: Y X: no profile yet" in said
     assert "SECRET" not in said
+
+
+def tagged(path: Path, digital: float | None, says: int = 47) -> Path:
+    """Writes into a photo at 50 mm what a phone says: a rounded focal length, and its digital zoom."""
+    about = Image.Exif()
+    about.get_ifd(34665).update({37386: 6.5, 41989: says} | ({} if digital is None else {41988: digital}))
+    with Image.open(path) as image:
+        image.save(path, quality=95, exif=about)
+    return path
+
+
+LENSES = "lenses = [{ glass = 6.5, shows = 25.0, digital = 1.0 }]\n"
+
+
+@pytest.mark.parametrize(("written", "digital"), [(1.5, 1.5), (0.0, 1.0), (None, 0.0)])
+def test_the_file_tells_the_digital_zoom(
+    tmp_path: Path, straight: Floats, written: float | None, digital: float
+) -> None:
+    assert stance.zoomed(tagged(save(tmp_path / "a.jpg", straight), written)) == (6.5, digital)
+    assert stance.zoomed(tmp_path / "missing.jpg") == (0.0, 0.0)
+
+
+def distances(said: str) -> list[tuple[int, str]]:
+    found = [metric for one in json.loads(said) for metric in one["metrics"] if metric["label"] == "Distance"]
+    return [(round(one["current"], -1), one["status"]) for one in found]
+
+
+def test_photos_that_exist_use_the_measured_lens(
+    tmp_path: Path, profile: str, straight: Floats, capsys: pytest.CaptureFixture[str]
+) -> None:
+    photo = tagged(save(tmp_path / "exact.jpg", straight), 2.0)
+    words = ["calibrate", "--path", str(photo), "--profile", profile, "--format", "json"]
+    assert main.main(words) == 0
+    assert distances(capsys.readouterr().out) == [(2080, "OK")]
+    with Path(profile).open("a") as file:
+        file.write(LENSES)
+    assert main.main(words) == 0
+    assert distances(capsys.readouterr().out) == [(2210, "OK")]
+    assert main.main([*words, "--distance", "2500"]) == 1
+    assert distances(capsys.readouterr().out) == [(2210, "FAIL")]
+
+
+def test_a_distance_that_only_rounding_explains_is_a_warning(seen: tuple[Seen, Seen]) -> None:
+    rough = here(distance=FAR * 0.915, vague=0.09)
+    found = calibrate.evaluate(seen, rough, calibrate.Target(FAR, 80.0), 50)
+    assert found.passed
+    assert "| Distance (mm) | 2022 | 2210 | WARN |" in calibrate.render(found)
+    assert "| Distance may be off by (%) | 9 | — |  |" in calibrate.render(found)
+
+
+def test_guided_calibration_uses_the_measured_lens(
+    tmp_path: Path,
+    profile: str,
+    monkeypatch: pytest.MonkeyPatch,
+    straight: Floats,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    phone = Pictures(tmp_path, straight)
+    phone.shots = [tagged(tmp_path / "view-0.jpg", 2.0, says=46).read_bytes()]  # looks like 2033 mm: 8% too near
+    monkeypatch.setattr(session, "run", phone)
+    monkeypatch.setattr(session.Phone, "focus", lambda self: None)
+    with Path(profile).open("a") as file:
+        file.write(LENSES + "screen = [832, 0, 2752, 1440]\n")
+    assert main.main(["calibrate", "--profile", profile]) == 0
+    said = capsys.readouterr().out
+    assert "Distance: 221 cm" in said
+    assert "tripod" not in said
+
+
+def test_an_earlier_session_is_read_with_the_same_lenses(tmp_path: Path, seen: tuple[Seen, Seen]) -> None:
+    lenses = [check.Lens(6.5, 25.0, 1.0)]
+    old = seen[0]._replace(focal=47.0)  # remembered before the lens was read
+    query = compare.Query(lenses=lenses)
+    assert compare._distances([old], query, 1.0) == []
+    tagged(old.path, 2.0)
+    assert compare._distances([old], query, 1.0) == pytest.approx([FAR], rel=0.005)
+    assert compare._distances([old], compare.Query(), 1.0) == pytest.approx([FAR * 47 / 50], rel=0.005)

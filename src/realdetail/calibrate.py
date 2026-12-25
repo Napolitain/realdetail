@@ -5,7 +5,7 @@ It takes photos with the same loop as `shoot`, and has no limits of its own: the
 """
 
 import shutil
-from collections.abc import Callable, Generator
+from collections.abc import Callable, Generator, Sequence
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass, replace
 from pathlib import Path
@@ -79,19 +79,19 @@ UNSURE = (
 )
 
 
-def aim_for(wish: Wish, camera: str, zoom: float) -> Target:
+def aim_for(wish: Wish, camera: str, zoom: float, lenses: Sequence[check.Lens] = ()) -> Target:
     """The target, with distance and light of an earlier session if one is named."""
     distance = wish.distance if wish.distance is not None else 2210.0
     if wish.ref is None:
         return Target(distance, wish.lux, wish.paper)
     name = wish.camera or camera
-    side = compare.load_side(wish.ref, compare.Query(camera=name, distance=distance, paper=wish.paper))
+    side = compare.load_side(wish.ref, compare.Query(camera=name, distance=distance, paper=wish.paper, lenses=lenses))
     near = min(side.steps, key=lambda step: abs(step.zoom / zoom - 1), default=None)
     if near is None or abs(near.zoom / zoom - 1) > check.ZOOMED:
         raise Problem(f"{wish.ref} has no photos of {name or 'a camera'} near {zoom:g} mm")
     planned = side.planned_distance or distance
-    # The estimate has the same error for the same lens, so it is the better target, unless the file
-    # names the focal length of a whole lens for a cropped photo.
+    # The estimate has the same error for the same lens, or none if the lens was measured, so it is the
+    # better target, unless the file names the focal length of a whole lens for a cropped photo.
     there = near.distance_est
     was = there if there is not None and abs(there / planned - 1) < check.ZOOMED else planned
     return Target(
@@ -107,6 +107,11 @@ def far(here: check.Spot, zoom: float) -> float | None:
     if here.distance is not None:
         return here.distance
     return None if abs(here.zoom / zoom - 1) > check.ZOOMED else here.width * zoom / DIAGONAL
+
+
+def placed(off: float | None, here: check.Spot) -> str:
+    """The status of the distance. WARN if only a rough focal length can be the reason that it is off."""
+    return within(off, AWAY, "FAIL" if within(off, check.allowed(here, AWAY)) == "FAIL" else "WARN")
 
 
 def within(value: float | None, limit: float, bad: str = "FAIL") -> str:
@@ -128,7 +133,8 @@ def table(one: Seen, here: check.Spot, target: Target, zoom: float) -> list[Metr
         lit = "OK" if 1 / check.OTHER <= here.lux / target.lux <= check.OTHER else "FAIL"
     found = [
         Metric("Zoom, if the distance is right", "mm", here.zoom, zoom, zoomed),
-        Metric("Distance", "mm", away, target.distance, within(off, AWAY)),
+        Metric("Distance", "mm", away, target.distance, placed(off, here)),
+        Metric("Distance may be off by", "%", None if away is None else here.vague * 100, None, ""),
         Metric("Place, right of the disc", "mm", here.right, 0, within(here.right, place)),
         Metric("Place, below the disc", "mm", here.below, 0, within(here.below, place)),
         Metric("Points right of the disc", "°", across, 0, within(across, check.POINTED)),
@@ -216,7 +222,7 @@ def live(profile: str, wish: Wish, once: bool, say: Say, show: Callable[[Evaluat
     if wish.voice is not None:
         device.voice = wish.voice
     zoom = device.steps[0].zoom
-    target = aim_for(wish, device.folder, zoom)
+    target = aim_for(wish, device.folder, zoom, device.lenses)
     last: list[Evaluation] = []
 
     def judge(both: tuple[Seen, Seen], here: check.Spot) -> None:
@@ -253,8 +259,9 @@ def replay(path: Path, wish: Wish, profile: str, show: Callable[[Evaluation], No
             zoom = wish.zoom or (device.steps[0].zoom if device else both[0].focal)
             if not zoom:
                 raise Problem(f"{files[0].name} does not say its zoom: add --zoom")
-            target = aim_for(wish, device.folder if device else "", zoom)
-            here = check.spot(*both, zoom, target.distance, chart.PAPERS[target.paper].size)
+            lenses = device.lenses if device else []
+            target = aim_for(wish, device.folder if device else "", zoom, lenses)
+            here = check.spot(*both, zoom, target.distance, chart.PAPERS[target.paper].size, lenses)
             one = evaluate(both, here, target, zoom)
         show(one)
         found.append(one)
@@ -286,6 +293,7 @@ def attempt(profile: str, distance: float, paper: str, say: Say) -> bool:
             else:
                 zoom = check.spot(*both, step.zoom, distance, chart.PAPERS[paper].size).zoom
                 say(f"{step.zoom:g} mm: the chart shows {zoom:.1f} mm, and the file says {both[0].focal:g} mm")
+                say(f"{step.zoom:g} mm: true focal length {both[0].glass:g} mm, digital zoom {both[0].digital:g}")
                 if abs(zoom / step.zoom - 1) > session.ZOOM:
                     why = why or "wrong zoom, or the camera is not at this distance"
             if why:

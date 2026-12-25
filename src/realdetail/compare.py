@@ -12,7 +12,7 @@ from pathlib import Path
 from statistics import median
 from typing import Literal
 
-from realdetail import changes, chart, conditions, photos, stance
+from realdetail import changes, chart, check, conditions, photos, stance
 from realdetail.cameras import COARSER, DIAGONAL, FINER, TALL
 from realdetail.conditions import lux as calc_lux
 from realdetail.stance import Seen
@@ -89,6 +89,7 @@ class Query:
     paper: str = "a4"
     tolerance: float = 0.08
     only: Section = "all"
+    lenses: Sequence[check.Lens] = ()  # if given, only distances that they make exact count
 
 
 def parse_zoom_range(text: str) -> tuple[float | None, float | None]:
@@ -174,15 +175,32 @@ def _scan_images(folder: Path, camera: str, series: str) -> list[Seen]:
     return results
 
 
+def _distances(items: Sequence[Seen], query: Query, size: float) -> list[float]:
+    """The distance in mm of each photo that tells it."""
+    found = []
+    for item in items:
+        focal = item.focal
+        if query.lenses:
+            # Remembered values from before the lens was read do not have it.
+            glass, digital = (item.glass, item.digital) if item.glass else stance.zoomed(item.path)
+            zoom = DIAGONAL * query.distance / (item.width * size)
+            known = check.measured(item._replace(glass=glass, digital=digital), query.lenses, zoom)
+            focal = known[0] if known else 0.0
+        if focal > 0:
+            found.append(focal * item.width * size / DIAGONAL)
+    return found
+
+
 def _enrich_from_seen(
     width: float,
     seen: list[Seen],
+    query: Query,
     size: float,
 ) -> tuple[float | None, float | None, float | None]:
     """Estimates distance (mm) and left/right, top/bottom light stops from matching Seen items."""
     tol = max(5.0, width * 0.03)
     matched = [item for item in seen if abs(item.width - width) <= tol]
-    dists = [item.focal * item.width * size / DIAGONAL for item in matched if item.focal > 0]
+    dists = _distances(matched, query, size)
     lr_vals = [item.sides[0] for item in matched if item.sides is not None]
     tb_vals = [item.sides[1] for item in matched if item.sides is not None]
     return (
@@ -213,7 +231,7 @@ def _steps_from_setup_json(
         if zoom is None or not _in_zoom_range(zoom, query.zoom_min, query.zoom_max):
             continue
         width = _float_or_none(raw.get("width")) or 0.0
-        dist_est, lr, tb = _enrich_from_seen(width, seen, size)
+        dist_est, lr, tb = _enrich_from_seen(width, seen, query, size)
         out.append(
             StepMetrics(
                 camera=cam,
@@ -250,7 +268,7 @@ def _steps_from_seen(seen: list[Seen], root: Path, query: Query, size: float) ->
     out: list[StepMetrics] = []
     for (cam, ser, zoom), items in groups.items():
         row = conditions.step(cam, ser, items, query.distance, size)
-        dists = [x.focal * x.width * size / DIAGONAL for x in items if x.focal > 0]
+        dists = _distances(items, query, size)
         lr_vals = [x.sides[0] for x in items if x.sides is not None]
         tb_vals = [x.sides[1] for x in items if x.sides is not None]
         lux_vals = [val for x in items if (val := calc_lux(x)) is not None]

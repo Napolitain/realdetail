@@ -11,7 +11,7 @@ import numpy as np
 
 from realdetail import chart, faults, photos, settings, sharpness
 from realdetail.photos import RAW
-from realdetail.raw import lens, tags
+from realdetail.raw import lens, number, tags
 from realdetail.shapes import Floats, Found, Point, Shot
 from realdetail.sheet import Stand, outer, stand
 
@@ -31,6 +31,18 @@ class Seen(NamedTuple):
     light: float  # brightness of the white paper
     sides: Point | None  # stops that the left is brighter than the right, and the top than the bottom
     stand: Stand | None
+    glass: float = 0.0  # true focal length of the lens in mm, which digital zoom does not change, or 0
+    digital: float = 0.0  # digital zoom as the file counts it, or 0 if it does not say
+
+
+def zoomed(path: Path) -> tuple[float, float]:
+    """The true focal length and the digital zoom that a file names, each 0 without one."""
+    try:
+        found = tags(path)
+        # In EXIF, a digital zoom of 0 means that none was used.
+        return number(found.get(37386)), (number(found[41988]) or 1.0) if 41988 in found else 0.0
+    except OSError, SyntaxError, TypeError, ValueError, ZeroDivisionError:
+        return 0.0, 0.0
 
 
 def brighter(raw: Floats, whole: Found) -> Point:
@@ -59,6 +71,7 @@ def look(path: Path) -> Seen | None:
     if whole is not None and not photos.complete(raw, whole):
         whole = None
     focal, _, _, shot = lens(path)
+    glass, digital = zoomed(path)
     return Seen(
         path=path,
         kind=kind,
@@ -72,4 +85,6 @@ def look(path: Path) -> Seen | None:
         light=float(np.median(faults.paper(raw, corner["centre"], scale))),
         sides=brighter(raw, whole) if whole is not None else None,
         stand=stand(raw, middle, whole),
+        glass=glass,
+        digital=digital,
     )

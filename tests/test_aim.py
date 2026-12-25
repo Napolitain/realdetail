@@ -4,9 +4,10 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from realdetail import aim, session
+from realdetail import aim, check, session
 from realdetail.check import Spot
-from realdetail.shapes import Floats
+from realdetail.shapes import Floats, Shot
+from realdetail.stance import Seen
 from tests.made_up import Camera
 
 FAR = 2210.0
@@ -176,3 +177,46 @@ def test_waits_until_the_phone_was_moved_and_is_still(tmp_path: Path, monkeypatc
     one.wait()
     assert screen.asked == 12  # six readings after the last change
     assert one.level() == pytest.approx((1, 0), abs=0.05)
+
+
+def at(shown: float, says: float, away: float = FAR, digital: float = 1.5, zoom: float = 34.8) -> aim.Analysis:
+    """The Samsung lens of 6.5 mm, which shows 23.8 mm without digital zoom."""
+    width = 43.27 * away / shown
+    shot: Shot = {"seconds": 0.01, "aperture": 2.0, "iso": 400}
+    one = Seen(Path("a.jpg"), "finished", 12, 8, says, shot, "", width, 0.0, 0.4, None, None, 6.5, digital)
+    where = check.spot(one, one, zoom, FAR, 1.0, [check.Lens(6.5, 23.8, 1.0)])
+    return aim.Analysis(aim.Aimed(0.0, 0.0, width, 0.0), where)
+
+
+def test_a_rounded_focal_length_does_not_move_the_tripod() -> None:
+    # 34 mm in the file and 35.7 on the chart looked like 2104 mm, and the voice asked to move back.
+    assert aim.move(at(35.7, 34), FAR, 34.8) is None
+    assert "Distance: 221 cm." in aim.values(at(35.7, 34), FAR, 34.8, "en")
+    rough = at(35.7, 34, digital=0.0)
+    assert aim.move(rough, FAR, 34.8) is None
+    assert "Distance: about 210 cm, not certain." in aim.values(rough, FAR, 34.8, "en")
+    assert "Distance : environ 210 cm, incertaine." in aim.values(rough, FAR, 34.8, "fr")
+
+
+@pytest.mark.parametrize(
+    ("one", "what", "much"),
+    [
+        (at(35.7, 34, away=2100), "back", 11),
+        (at(35.7, 34, away=2320), "closer", 11),
+        (at(35.7, 34, away=2000, digital=0.0), "back", 31),
+        (at(35.7, 34, away=2500, digital=0.0), "closer", 17),
+    ],
+)
+def test_a_wrong_distance_still_moves_the_tripod(one: aim.Analysis, what: str, much: float) -> None:
+    todo = aim.move(one, FAR, 34.8)
+    assert todo is not None
+    assert todo.what == what
+    assert todo.much == pytest.approx(much, abs=1)
+
+
+def test_a_wrong_zoom_is_not_taken_for_a_wrong_distance() -> None:
+    # The file says 27 mm at every zoom, and the chart shows 27.5 instead of 35.9.
+    one = at(27.5, 27, digital=0.0, zoom=35.9)
+    assert aim.move(one, FAR, 35.9) is None
+    assert "Distance: unknown." in aim.values(one, FAR, 35.9, "en")
+    assert "set the zoom" in check.wrong(one.spot, FAR, 35.9, None)[0]

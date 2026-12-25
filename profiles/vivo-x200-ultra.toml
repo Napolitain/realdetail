@@ -34,6 +34,13 @@ steps = [
     { zoom = 13.8, taps = [[556, 2224], [556, 2224], [392, 2224]] },
 ]
 
+# Measured on 2026-12-25 with the chart 2210 mm away by tape.
+lenses = [
+    { glass = 4.03, shows = 28.3, digital = 1.2 },
+    { glass = 10.09, shows = 71.3, digital = 3.0 },
+    { glass = 22.48, shows = 230.1, digital = 10.0 },
+]
+
 [notes]
 source = "The plan of the outdoor test of 2026-12-24, which took photos with these taps."
 explored = "2026-12-25, camera app 13.0.47.748: opening the app and choosing photo mode, from a closed app and from other modes."

@@ -30,6 +30,9 @@ settings = ["mode=manual", "iso=640"]  # for the photos only; cdb puts the old o
 # What needs a hand: the program says it, and waits for Enter
 ask = ["Turn on RAW in the settings of the camera app."]
 
+# Each real lens, measured once with the chart at a taped distance. Leave out what was not measured
+lenses = [{ glass = 6.5, shows = 23.8, digital = 1.0 }]
+
 steps = [
     { zoom = 23, taps = [[2300, 899]] },
     { zoom = 46, taps = [[2300, 700, 2300, 500, 300]] },  # a swipe: from x, y to x, y in milliseconds
@@ -42,6 +45,12 @@ explored = "2026-12-24, camera app 16.1"
 
 - `folder` is the name of the file, unless the profile says another one.
 - `zoom` is the 35 mm equivalent that the chart shows, not the number on the button.
+- `lenses` makes the distance exact, because files only name rounded 35 mm equivalents, up to 7% off. For each
+  real lens, give what one photo at a taped distance showed: `glass` is its true focal length (EXIF FocalLength),
+  `shows` the 35 mm equivalent on the chart, and `digital` its EXIF DigitalZoomRatio (0 there means 1).
+  `realdetail profiles --try NAME` says all three. One photo for each lens is enough, best at the longest zoom:
+  at others only the change of the digital zoom counts, from whichever lens the phone counts it. What phones
+  write there can be 4% off, so more photos of one lens at other digital zooms make it more exact.
 - The taps of a step must work from any other step.
 - `screen` turns on the guided calibration and the fast capture.
 - A plan can replace any value, and `zooms = [225, 35]` in a plan takes only some steps.

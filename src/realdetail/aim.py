@@ -15,7 +15,7 @@ import numpy as np
 
 from realdetail import chart, faults, photos, sharpness
 from realdetail.cameras import DIAGONAL
-from realdetail.check import ROLLED, Spot, leeway
+from realdetail.check import ROLLED, ZOOMED, Spot, allowed, leeway
 from realdetail.conditions import CLIPPED
 from realdetail.shapes import Floats
 
@@ -32,6 +32,7 @@ TEXTS = {
         "values": "Angle: {}. Distance: {}. Light: {}.",
         "angle": "{} degrees sideways, {} up or down",
         "unknown": "unknown",
+        "unsure": "about {}, not certain",
         "lost": "I cannot find the disc. Point the phone at the middle sheet, and clear the view.",
         "back": "Move the tripod back by {} centimetres.",
         "closer": "Move the tripod {} centimetres closer.",
@@ -54,6 +55,7 @@ TEXTS = {
         "values": "Angle : {}. Distance : {}. Lumière : {}.",
         "angle": "{} degrés de côté, {} en hauteur",
         "unknown": "inconnu",
+        "unsure": "environ {}, incertaine",
         "lost": "Je ne trouve pas le rond. Vise la feuille du milieu, et dégage la vue.",
         "back": "Recule le trépied de {} centimètres.",
         "closer": "Avance le trépied de {} centimètres.",
@@ -124,16 +126,20 @@ def aimed(file: Path, distance: float, zoom: float) -> Aimed | None:
     return Aimed(float(x), float(y), whole, shade(raw, corner["centre"], scale))
 
 
-def far(found: Analysis, distance: float, zoom: float) -> float:
-    """How far the camera is, in mm: from the file, or else from the zoom that the plan names."""
-    return found.spot.distance or found.aimed.width * zoom / DIAGONAL
+def far(found: Analysis, zoom: float) -> float | None:
+    """How far the camera is, in mm: from the file, or else from the zoom that the plan names. None if
+    the chart shows another zoom, because then a wrong zoom would look like a wrong distance."""
+    if found.spot.distance is not None:
+        return found.spot.distance
+    return None if abs(found.spot.zoom / zoom - 1) > ZOOMED else found.aimed.width * zoom / DIAGONAL
 
 
 def move(found: Analysis, distance: float, zoom: float) -> Move | None:
     """The next thing to do, or None if all is right. The tripod comes first, as it changes the rest."""
     here, spot = found
-    off = far(found, distance, zoom) - distance
-    if abs(off) > AWAY * distance:
+    away = far(found, zoom)
+    off = 0.0 if away is None else away - distance
+    if abs(off) > allowed(spot, AWAY) * distance:
         return Move("closer" if off > 0 else "back", abs(off) / 10)
     # Also if the phone is parallel to the wall: turning it to the disc would only hide that it stands aside.
     limit = STRICTER * leeway(spot, distance)
@@ -164,7 +170,11 @@ def values(found: Analysis, distance: float, zoom: float, language: str) -> str:
     if spot.sideways is not None and spot.upright is not None:
         angle = texts["angle"].format(number(spot.sideways), number(spot.upright))
     light = texts["unknown"] if spot.lux is None else f"{float(f'{spot.lux:.2g}'):.0f} lux"
-    return texts["values"].format(angle, f"{far(found, distance, zoom) / 10:.0f} cm", light)
+    away = far(found, zoom)
+    length = texts["unknown"] if away is None else f"{away / 10:.0f} cm"
+    if away is not None and AWAY < abs(away / distance - 1) <= allowed(spot, AWAY):
+        length = texts["unsure"].format(length)
+    return texts["values"].format(angle, length, light)
 
 
 def speaker(language: str, say: Callable[[str], None]) -> Callable[[str], None]:

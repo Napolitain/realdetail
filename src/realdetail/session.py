@@ -75,6 +75,7 @@ class Device:
     setup: list[list[int]] = field(default_factory=list)  # taps for the right mode. Repeating them must be harmless
     ask: list[str] = field(default_factory=list)  # what the person has to do before anything else
     saves: str = burst.FOLDER  # where the phone puts its photos
+    lenses: list[check.Lens] = field(default_factory=list)  # measured once, for an exact distance
 
 
 @dataclass
@@ -90,12 +91,12 @@ class Plan:
     lux: float | None = None  # if given, a check stops when the light is very different
 
 
-def filled[T: (Device, Step)](found: T, values: Mapping[str, object]) -> T:
+def filled[T: (Device, Step, check.Lens)](found: T, values: Mapping[str, object]) -> T:
     """Sets what a file says, or raises a Problem if a name or a kind of value is wrong."""
     known = {one.name for one in fields(found)}
     for name, value in values.items():
         if name not in known:
-            raise Problem(f"`{name}` is not known for a camera or step")
+            raise Problem(f"`{name}` is not known for a camera, step or lens")
         kind = type(getattr(found, name))
         if not isinstance(value, (int, float) if kind is float else kind):
             raise Problem(f"`{name}` must be {KINDS[kind]}")
@@ -104,7 +105,7 @@ def filled[T: (Device, Step)](found: T, values: Mapping[str, object]) -> T:
 
 
 def tables(value: object) -> list[dict[str, object]]:
-    """The steps in a file."""
+    """The steps or lenses in a file."""
     rows = value if isinstance(value, list) else []
     return [{str(key): one for key, one in row.items()} for row in rows if isinstance(row, dict)]
 
@@ -120,6 +121,14 @@ def picked(steps: list[Step], zooms: object) -> list[Step]:
     return [known[zoom] for zoom in wanted]
 
 
+def measured(value: object) -> list[check.Lens]:
+    """The measured lenses of a camera, or a Problem if one is not complete."""
+    lenses = [filled(check.Lens(), one) for one in tables(value)]
+    if not all(min(lens.glass, lens.shows, lens.digital) > 0 for lens in lenses):
+        raise Problem("every lens needs its `glass`, `shows` and `digital`")
+    return lenses
+
+
 def device(values: Mapping[str, object], folder: Path = profiles.FOLDER) -> Device:
     """One camera of a plan. If it names a profile, its own values replace those of the profile."""
     values = dict(values)
@@ -133,7 +142,8 @@ def device(values: Mapping[str, object], folder: Path = profiles.FOLDER) -> Devi
     steps = picked(steps, values.pop("zooms", None))
     # From the longest zoom to the widest: there it shows most if the camera points a little wrong.
     steps.sort(key=lambda step: -step.zoom)
-    found = filled(Device("", "", "", steps), values)
+    lenses = measured(values.pop("lenses", None))
+    found = filled(Device("", "", "", steps, lenses=lenses), values)
     if why := mistake(found) or mistouch(found):
         raise Problem(f"{found.name}: {why}")
     return found
@@ -753,7 +763,7 @@ def analyse(plan: Plan, device: Device, camera: Phone, zoom: float, say: Callabl
     if both is None or where is None:
         return None
     camera.disc = (where.x, where.y)
-    return aim.Analysis(where, check.spot(*both, zoom, plan.distance, chart.PAPERS[plan.paper].size))
+    return aim.Analysis(where, check.spot(*both, zoom, plan.distance, chart.PAPERS[plan.paper].size, device.lenses))
 
 
 def calibrate(plan: Plan, device: Device, camera: Shooter, say: Callable[[str], None]) -> None:
@@ -817,7 +827,7 @@ def examined(
         return None, f"it is not set up for the plan: {why}", False
     if both is None:
         return None, f"the middle sheet was not found at {zoom:g} mm: point the camera at it", False
-    here = check.spot(*both, zoom, plan.distance, chart.PAPERS[plan.paper].size)
+    here = check.spot(*both, zoom, plan.distance, chart.PAPERS[plan.paper].size, device.lenses)
     show(both, here)
     return here, "; ".join(check.wrong(here, plan.distance, zoom, plan.lux)), True
 

@@ -119,12 +119,24 @@ until the camera stands right, shows a table, and removes its photos. `--ref SES
 and light from an earlier session. `--path PHOTO` checks photos that exist. It ends with 0 only if
 the camera stands right, and an unknown angle or place does not pass.
 
+**How the distance is known.** It follows from the size of the chart in the photo and the focal length.
+The 35 mm equivalent in a file is rounded and nominal: 34 mm for 35.7 made 221 cm look like 210. So a
+profile can hold `lenses`, measured once at a taped distance, and the digital zoom in the file gives the
+rest. This is right within about 1% at a digital zoom that was measured and 4% at others, as long as the
+printed chart has the same size. With `--path`, name the `--profile` to use them, and the `--zoom` of the
+photos if it is not the longest.
+
+Without measured lenses, the distance is only known within 5% and half a mm of the focal length. The
+program does not ask to move the tripod for a difference that this can explain, and says that the distance
+is not certain. If the chart shows another zoom than the plan, and the file does not explain it, the
+distance is unknown.
+
 **First: one photo to check the setup.** At the longest zoom, the harness takes one photo, says
 the distance, angle and light, and deletes it again on the camera and here. It stops if the camera
 is over 5 cm beside, above or below the disc, even if it is parallel to the wall (and says how
 many cm to move), points over 1 degree beside the disc (and says how to turn it), is rolled by
-over 2 degrees, over 8% too near or far, at the wrong zoom, or if the light is 4 times more or
-less than `lux` in the plan. In a terminal it waits for Enter and checks again, until all is right.
+over 2 degrees, over 8% too near or far (a little more for a rough focal length under 17 mm), at the
+wrong zoom, or if the light is 4 times more or less than `lux` in the plan. In a terminal it waits for Enter and checks again, until all is right.
 `--anyway` goes on. Later sessions are also compared with the first
 check, which is far more exact: 1% in distance, 1 degree, and 15% in light. At a long zoom only
 the middle sheet is in view, so the angle is usually right within 1 degree, but one phone lens was

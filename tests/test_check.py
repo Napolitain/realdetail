@@ -80,3 +80,80 @@ def test_later_checks_are_compared_with_the_first(tmp_path: Path) -> None:
         "turned by +1.5 degrees sideways",
         "-25% light",
     ]
+
+
+# As a Samsung names its lens at 1x, a vivo at its 3x, and a Pixel, which says 27 mm at every zoom.
+MAIN, LONG, ONLY = check.Lens(6.5, 23.8, 1.0), check.Lens(22.48, 85.1, 3.7), check.Lens(4.44, 27.5, 1.0)
+
+
+def taken(shown: float, says: float, glass: float, digital: float, away: float = 2210) -> Seen:
+    """A photo that would show `shown` mm at 2210 mm, but was taken `away` mm from the chart."""
+    width = 43.27 * away / shown
+    return Seen(Path("a.jpg"), "finished", 12, 8, says, SHOT, "", width, 0.0, 0.4, None, None, glass, digital)
+
+
+@pytest.mark.parametrize(
+    ("photo", "zoom"),
+    [
+        (taken(35.7, 34, 6.5, 1.5), 34.8),
+        (taken(47.6, 46, 6.5, 2.0), 46.3),
+        # This phone counts the digital zoom from another lens.
+        (taken(230.0, 230, 22.48, 10.0), 225),
+        (taken(135.0, 135, 22.48, 5.87), 132.3),
+        (taken(192.5, 27, 4.44, 7.0), 192.7),
+    ],
+)
+def test_a_measured_lens_gives_the_exact_distance(photo: Seen, zoom: float) -> None:
+    lenses = [MAIN, LONG, ONLY]
+    here = check.spot(photo, photo, zoom, 2210, 1.0, lenses)
+    assert here.distance == pytest.approx(2210, rel=0.002)
+    assert here.vague == check.ENLARGED
+    assert check.wrong(here, 2210, zoom, None) == []
+    assert "within 4%" in check.announced(here, 2210, zoom)[0]
+    for away in (1950, 2430):
+        moved = photo._replace(width=photo.width * away / 2210)
+        here = check.spot(moved, moved, zoom, 2210, 1.0, lenses)
+        assert here.distance == pytest.approx(away, rel=0.002)
+        assert f"about {here.distance:.0f} mm away instead of 2210 mm" in check.wrong(here, 2210, zoom, None)[0]
+
+
+def test_the_nearest_measured_digital_zoom_counts() -> None:
+    photo = taken(133.8, 27, 4.44, 4.77)
+    both = [ONLY, check.Lens(4.44, 133.8, 4.77)]
+    here = check.spot(photo, photo, 133.8, 2210, 1.0, both)
+    assert here.distance == pytest.approx(2210)
+    assert here.vague == check.MEASURED
+
+
+@pytest.mark.parametrize(
+    "photo",
+    [
+        taken(35.7, 34, 6.5, 0.0),  # no digital zoom in the file
+        taken(35.7, 34, 0.0, 1.5),  # no true focal length
+        taken(35.7, 34, 7.0, 1.0),  # a lens that was not measured
+        taken(35.7, 35, 22.48, 1.0),  # counted from this lens, unlike in the measured photo
+    ],
+)
+def test_without_a_measured_lens_the_distance_stays_rough(photo: Seen) -> None:
+    here = check.spot(photo, photo, 34.8, 2210, 1.0, [MAIN, LONG])
+    assert here.distance == pytest.approx(photo.focal / 35.7 * 2210)
+    assert here.vague > check.NOMINAL
+    assert here == check.spot(photo, photo, 34.8, 2210, 1.0)
+
+
+@pytest.mark.parametrize("digital", [0.0, 1.0])
+def test_a_file_that_hides_the_digital_zoom_leaves_the_distance_unknown(digital: float) -> None:
+    photo = taken(55.1, 27, 4.44, digital)
+    here = check.spot(photo, photo, 55.1, 2210, 1.0, [ONLY])
+    assert here.distance is None
+    assert check.wrong(here, 2210, 55.1, None) == []
+    assert "distance: not known" in check.announced(here, 2210, 55.1)[0]
+
+
+def test_a_rough_focal_length_only_excuses_what_it_can_explain() -> None:
+    wide = taken(14.0, 13, 2.2, 1.0, away=2180)  # 13 for 14.0, and a little too near: 8.4% off
+    here = check.spot(wide, wide, 13.6, 2210, 1.0)
+    assert here.distance == pytest.approx(2024, abs=1)
+    assert check.wrong(here, 2210, 13.6, None) == []
+    wide = wide._replace(width=wide.width * 0.98)
+    assert check.wrong(check.spot(wide, wide, 13.6, 2210, 1.0), 2210, 13.6, None) != []

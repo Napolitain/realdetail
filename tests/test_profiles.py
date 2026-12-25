@@ -72,6 +72,8 @@ def test_a_plan_replaces_values_of_a_profile(folder: Path) -> None:
         ({"steps": [{"zoom": "far"}]}, "`zoom` must be a number"),
         ({"steps": [{"taps": [[1, 2]]}]}, "needs its `zoom`"),
         ({"setup": [[1, 2, 3]]}, "a tap is"),
+        ({"lenses": [{"glass": 6.5, "shows": 23.8}]}, "every lens needs"),
+        ({"lenses": [{"focal": 6.5}]}, "`focal` is not known"),
         ({"start": "messages.app/.Main"}, "same app"),
         ({"saves": "/sdcard/Pictures"}, "`saves`"),
         ({"saves": "/sdcard/DCIM/../Pictures"}, "`saves`"),

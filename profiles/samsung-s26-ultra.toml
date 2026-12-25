@@ -21,6 +21,14 @@ steps = [
     { zoom = 13.6, taps = [[819, 660], [819, 420]] },
 ]
 
+# Measured on 2026-12-25 with the chart 2210 mm away by tape.
+lenses = [
+    { glass = 2.2, shows = 14.0, digital = 1.0 },
+    { glass = 6.5, shows = 23.8, digital = 1.0 },
+    { glass = 7.0, shows = 67.7, digital = 1.0 },
+    { glass = 18.6, shows = 233.7, digital = 2.0 },
+]
+
 [notes]
 explored = "2026-12-25, camera app 17.0.00.43, model SM-S948U1: opening the app and the six zoom buttons."
 processing = "Changes at about 1.5x: up to there edges have strong halos."

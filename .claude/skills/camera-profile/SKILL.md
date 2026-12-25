@@ -14,7 +14,7 @@ You explore, and the script repeats. Afterwards nobody should need you to use th
 3. Put the chart in view, and run `uv run realdetail profiles --try NAME`. It takes one photo for each step,
    says which zoom the chart shows, and removes the photos again. Write that zoom into the profile, and
    repeat until it ends without a complaint. With an `ask` in the profile, the person has to run it in
-   their own terminal.
+   their own terminal. If the distance was measured with a tape, also write `lenses` from what it says.
 4. Write into `[notes]` the date, the version of the camera app or firmware, what you could not find out,
    and where the camera changes its processing. Show the person the profile, and commit it.
 
