@@ -61,6 +61,7 @@ and are the owner's to correct.
 | Date | What | Why | Confidence |
 |---|---|---|---|
 | 2026-12-25 | A merged Pixel Shift photo is a camera of its own, marked as special. It never counts in a median, and can be compared side by side with the ordinary photos of the same camera and with all others. | It is made of 16 photos: "it doesnt count in median because its special". | High: "make sure" |
+| 2026-12-25 | The bar at the top has a button for each camera, which shows or hides it on the whole page. | "So that we can compare just the one we want if needed, or keep all." | High: asked for |
 | 2026-12-25 | The bar at the top has a button for each scenario of light (dim, indoors, daylight) beside the zoom slider. | "So we compare per scenario." There will be 2 to 3 of them. | High: "must allow" |
 | 2026-12-24 | Show the most real detail that the pixels and a perfect lens would allow, only for the camera under the pointer in the zoom chart, and in the table. | Reason not given. | "Sounds good" |
 | 2026-12-24 | The public site holds no people, places (GPS) or other personal data. Its pictures show only the chart. | Privacy. | High: "absolutely" |

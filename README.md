@@ -185,8 +185,8 @@ itself.
 
 **Light groups.** Photos taken at 5 to 10, 50 to 150, and 1,000 to 100,000 lux are different tests,
 and are never compared. The page shows one group at a time, chosen with the buttons beside the zoom slider:
-Dim, Indoors or Daylight. No light meter is
-needed: the group comes from the median of the cameras in the same light, each counting once. For a
+Dim, Indoors or Daylight. The buttons below them show or hide single cameras on the whole page. No light
+meter is needed: the group comes from the median of the cameras in the same light, each counting once. For a
 light between groups, a lux in `light.json` decides, and without one it stays a group of its own. To
 choose the group yourself, write its name there: `{"": "50-150 lux", "my-phone/heif-night": "5-10 lux"}`.
 

@@ -113,3 +113,20 @@ def test_every_group_of_light_is_a_scenario_from_dark_to_bright() -> None:
     known, ordered = json.loads(in_page(run, start="// What the groups of light", end="const lamp="))
     assert known == names
     assert ordered == ["unknown light", *names[:-1], "about 400 lux", names[-1]]
+
+
+@pytest.mark.skipif(NODE is None, reason="needs Node.js")
+@pytest.mark.parametrize(
+    ("off", "clicks", "want"),
+    [
+        ([], ["a"], ["a"]),
+        ([], ["a", "a"], []),
+        (["a"], ["b"], ["a", "b"]),
+        (["a", "b"], ["c"], []),  # the last one: all come back
+        (["a", "other light"], ["b", "c"], ["other light"]),
+    ],
+)
+def test_a_camera_can_be_switched_off_but_never_all(off: list[str], clicks: list[str], want: list[str]) -> None:
+    run = f"const off=new Set({json.dumps(off)});for(const id of {json.dumps(clicks)})flip(off,id,['a','b','c']);"
+    found = in_page(run + "console.log(JSON.stringify([...off].sort()))", start="const settle=", end="const lit_here=")
+    assert json.loads(found) == want
