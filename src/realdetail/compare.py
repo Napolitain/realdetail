@@ -13,7 +13,7 @@ from statistics import median
 from typing import Literal
 
 from realdetail import changes, chart, conditions, photos, stance
-from realdetail.cameras import DIAGONAL
+from realdetail.cameras import COARSER, DIAGONAL, FINER, TALL
 from realdetail.conditions import lux as calc_lux
 from realdetail.stance import Seen
 
@@ -391,9 +391,22 @@ def _pair_quality(
             candidate = min(some, key=lambda row: abs((_float_or_none(row.get("focal")) or 0.0) - r_focal))
             c_focal = _float_or_none(candidate.get("focal")) or 0.0
             if abs(c_focal - r_focal) / r_focal <= tolerance:
-                best = candidate
+                best = _on_same_wall(candidate, r_row)
         pairs.append((best, r_row))
     return pairs
+
+
+def _on_same_wall(row: dict[str, str], other: dict[str, str]) -> dict[str, str]:
+    """The values of `row`, counted over as many mm of wall as those of `other`. Older reports do not say how many."""
+    mine, wanted = (_float_or_none(one.get(TALL)) for one in (row, other))
+    if mine is None or wanted is None:
+        return row
+    changed = dict(row)
+    for names, part in ((FINER, wanted / mine), (COARSER, mine / wanted)):
+        for title in (photos.VALUES[name] for name in names):
+            if (value := _float_or_none(row.get(title))) is not None:
+                changed[title] = str(value * part)
+    return changed
 
 
 def _col_median(steps: list[StepMetrics], attr: str) -> float | None:

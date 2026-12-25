@@ -33,7 +33,7 @@ def test_real_and_invented_detail() -> None:
         sides = sharpness.measure(frame, middle, 1, edges)["centre"]
         seen = photos.texture(frame, middle)
         assert seen is not None
-        dots, truth = seen
+        dots, truth, _ = seen
         curve = np.median([edge["curve"] for edge in edges], axis=0)
         return {
             "kept": quality.kept(curve, dots),

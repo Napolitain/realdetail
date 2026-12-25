@@ -21,6 +21,7 @@ from realdetail.shapes import Point, Report, Row
 
 ROW = (
     *("cam", "camera", "lens", "reach", "series", "kind", "megapixels", "focal", "photos", "spread"),
+    *("tall", "zoom", "apart"),
     *(
         "scale",
         "smoothed",
@@ -119,7 +120,7 @@ def build(folder: Path, out: Path) -> dict[str, int]:
     (out / ".realdetail-site").touch()
     (out / ".assetsignore").write_text(".realdetail-site\n.assetsignore\n")
     (out / "_headers").write_text(HEADERS)
-    page: dict[str, object] = {name: data[name] for name in ("cameras", "grid", "notes", "titles")}
+    page: dict[str, object] = {name: data[name] for name in ("cameras", "grid", "wall", "notes", "titles")}
     page["problems"] = [f"{len(data['problems'])} photos"] if data["problems"] else []
     page["rows"] = [public(row, out / "pictures") for row in data["rows"]]
     page["printed"] = save(picture(data["printed"]), out / "pictures")

@@ -84,11 +84,11 @@ summary{cursor:pointer;font-weight:650;min-height:44px;display:flex;align-items:
 </style></head><body>
 <canvas id="sheet" role="img" aria-label="The printed test chart: random dots, a disc and two tilted squares"></canvas>
 <header class="band"><h1 id="finding">Camera sharpness test</h1><p id="lead"></p></header>
-<div class="bar" id="controls"><output id="at" for="slider">35 mm</output><div class="slide"><input type="range" id="slider" min="0" max="1000" aria-label="Focal length"><div id="dots" title="Each dot is a photo. Filled: a real lens. Click to jump to it."></div></div>
+<div class="bar" id="controls"><output id="at" for="slider">37 mm</output><div class="slide"><input type="range" id="slider" min="0" max="1000" aria-label="Focal length"><div id="dots" title="Each dot is a photo. Filled: a real lens. Click to jump to it."></div></div>
 <div class="picks"><div class="pick" role="group" aria-label="Real lenses"><button type="button" id="before" aria-label="Previous real lens">‹</button><button type="button" id="after" aria-label="Next real lens">›</button></div><div class="pick" id="mm" role="group" aria-label="Focal length"></div><div class="pick" id="kind" role="group" aria-label="Kind of photo"></div><div class="pick" id="choice" role="group" aria-label="Photo to show if a zoom was taken several times"></div><div class="pick" id="light" role="group" aria-label="Light on the wall"></div><div class="pick" id="glass" role="group" aria-label="Lens and aperture"></div></div></div>
 <section class="band first"><div class="key"><span style="--c:var(--ink)"><i></i>Real detail: matches what was printed</span><span style="--c:var(--ink)"><i class="pale"></i>Edge sharpness (MTF50): software can boost it</span></div>
 <div id="hero"></div><p class="soft" id="missing"></p></section>
-<section class="band wash"><h2>Zoom into the photos</h2><p>Move the slider: all cameras zoom together, centred on the middle sheet. Without a photo at that zoom, you see the closest wider one, cropped; a real zoom lens would show more detail there. Click a photo to enlarge it. The first picture is the original drawing, as large as the cameras see it.<span id="luxnote"></span></p><div class="views" id="views"></div></section>
+<section class="band wash"><h2>Zoom into the photos</h2><p>Move the slider: every picture shows exactly the same piece of wall, around the middle sheet, measured on the chart. A plain border means that the photo ends there, or that the public page hides the room around the chart. Without a photo at that zoom, you see the closest wider one, cropped; a real zoom lens would show more detail there. Click a photo to enlarge it. The first picture is the original drawing, the same piece again.<span id="luxnote"></span></p><div class="views" id="views"></div></section>
 <section class="band"><h2>Two cameras, one picture</h2><p>Drag across the picture: left of the line is one camera, right of it the other. Both show the same piece of wall at the same size, at the zoom chosen above. Below them is the same piece of the original drawing, which you can also choose as one side.</p>
 <div class="duo"><label>Left<select id="left"></select></label><label>Right<select id="right"></select></label><label>How close<input type="range" id="near" min="0" max="100" value="82"></label><label>Line<input type="range" id="line" min="0" max="100" value="50"></label></div><div id="stage"></div><div id="truth"></div><p class="soft" id="duotext"></p></section>
 <section class="band wash"><h2>Close-up: the same 7 cm of paper</h2><p>Each picture shows the same part of the middle sheet at the same size and brightness. Compare it with what was printed. Good cameras keep the small dots; heavy processing merges them or draws bright outlines.</p><div class="crops" id="crops"></div></section>
@@ -98,7 +98,7 @@ summary{cursor:pointer;font-weight:650;min-height:44px;display:flex;align-items:
 <p>We printed the chart, so we know where every dot belongs. The photo is laid over the original drawing, with the ink that spreads about 0.03 mm around everything black, and both are split into coarse and fine detail. At each fineness we ask: how much of the photo is explained by the drawing? The scientific name is <b>coherence with a known target</b>.</p>
 <h4>Formula of real detail</h4><math display="block" aria-label="C of f equals the square of the sum of P times D star, divided by the sum of P squared times the sum of D squared"><mi>C</mi><mo stretchy="false">(</mo><mi>f</mi><mo stretchy="false">)</mo><mo>=</mo><mfrac><msup><mrow><mo>(</mo><mo>∑</mo><mi>P</mi><mo>·</mo><msup><mi>D</mi><mo>*</mo></msup><mo>)</mo></mrow><mn>2</mn></msup><mrow><mo>∑</mo><msup><mrow><mo stretchy="false">|</mo><mi>P</mi><mo stretchy="false">|</mo></mrow><mn>2</mn></msup><mo>·</mo><mo>∑</mo><msup><mrow><mo stretchy="false">|</mo><mi>D</mi><mo stretchy="false">|</mo></mrow><mn>2</mn></msup></mrow></mfrac></math>
 <p class="soft">P is the photo and D the drawing, as waves of fineness f (their Fourier transforms), added up over as many as 35 patches of the middle sheet. Only the part of P·D* that lines up with the drawing counts.</p>
-<p><b>The score</b> is the finest detail where C is still 50%: half of the signal comes from the print, half is noise or invented. It is given in LW/PH, line widths per picture height: 2 × f × height of the photo in pixels.</p></div>
+<p><b>The score</b> is the finest detail where C is still 50%: half of the signal comes from the print, half is noise or invented. It is given in LW/PH, line widths per picture height: 2 × f × height of the photo in pixels. Cameras are then compared over the same height of wall, not at the same zoom number, which can be 9% off.</p></div>
 <div><h3>How the number is read</h3><p class="soft">Each line falls as detail gets finer. Its score is where it crosses 50%.</p><div id="reading"></div></div></div>
 <div class="how"><div><h3>And edge sharpness, MTF50?</h3><p>That is a different measurement. It looks at the edge of a black square: the more abruptly black turns to white, the higher it is. It never checks the dots against the drawing, so sharpening raises it.</p></div>
 <div><h4>Formula of edge sharpness</h4><math display="block" aria-label="M T F of f equals the size of the Fourier transform of the slope of the edge at f, divided by its size at zero"><mi>MTF</mi><mo stretchy="false">(</mo><mi>f</mi><mo stretchy="false">)</mo><mo>=</mo><mfrac><mrow><mo stretchy="false">|</mo><mi>S</mi><mo stretchy="false">(</mo><mi>f</mi><mo stretchy="false">)</mo><mo stretchy="false">|</mo></mrow><mrow><mo stretchy="false">|</mo><mi>S</mi><mo stretchy="false">(</mo><mn>0</mn><mo stretchy="false">)</mo><mo stretchy="false">|</mo></mrow></mfrac></math>
@@ -106,7 +106,7 @@ summary{cursor:pointer;font-weight:650;min-height:44px;display:flex;align-items:
 <ul class="notes"><li><b>Sharpening does not raise real detail.</b> An even sharpening filter makes P stronger above and below the fraction line, so it cancels out.</li><li><b>Noise and invented detail lower real detail.</b> They add to P, but do not match D.</li><li><b>Real detail does not say how crisp a photo looks.</b> Faint but correct detail counts in full. Edge sharpness (MTF50) shows that side.</li><li><b>Real detail is not the whole camera.</b> It covers black dots in the centre, in this light. Software may still guess things it knows, such as text or faces, which random dots cannot test.</li></ul></section>
 <section class="band"><h2>Who wins at each zoom?</h2><p>The darker, the more real detail (in dark mode: the brighter). Empty means that the camera cannot go that wide, or has no usable photo there. The two strips on top name the winner; a lead under 5% does not change it, because that can be chance. The numbers belong to the chosen zoom.</p><div id="heat" style="margin-top:22px"></div></section>
 <section class="band wash"><h2>Zoom in, or crop later?</h2><p>Each dot is a finished photo that the phone zoomed itself. 100% is what you get by cropping its photo from the next shorter lens to the same view. Above the dashed line the zoom button gives more real detail; below it, cropping later is better. Filled dots are the real lenses.</p><div class="trio" id="gain" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr))"></div><p class="soft">Real detail in percent, compared within the same series of photos. Differences of a few percent can be chance.</p></section>
-<section class="band"><h2>Does it look sharp, or is it sharp?</h2><p>Further right looks crisper. Higher up holds more true detail. The dashed line is where both are equal: far below it, sharpening adds crispness or noise hides detail. Above it, the photo looks softer than it is. Large dots are the chosen zoom, small dots all other photos.</p><div id="mapkey" class="key" style="margin-top:18px"></div><div id="map"></div><p class="soft">A + means that edges are as sharp as the pixels can show, so the real value may lie further right.</p></section>
+<section class="band"><h2>Does it look sharp, or is it sharp?</h2><p>Further right looks crisper. Higher up holds more true detail. The dashed line is where both are equal: far below it, sharpening adds crispness or noise hides detail. Above it, the photo looks softer than it is. Large dots are the chosen zoom, small dots all other photos that show enough wall, cropped to it.</p><div id="mapkey" class="key" style="margin-top:18px"></div><div id="map"></div><p class="soft">A + means that edges are as sharp as the pixels can show, so the real value may lie further right.</p></section>
 <section class="band wash"><h2>Will I see it?</h2><p>How much of the detail that good eyes can see each camera delivers, when the whole photo fills a screen or a print at the chosen zoom. 100% means more pixels or a better lens would not look sharper there.</p><div class="scroll" id="see"></div></section>
 <section class="band"><h2>Contrast at every fineness</h2><p>Further right means finer detail. A line above 100% was sharpened. When texture falls while edges stay high, software smooths away detail. The last chart shows how much of the photo was really on the paper: the rest is noise or invented.</p><div id="curvekey" class="key" style="margin-top:18px"></div><div class="trio" id="curves"></div></section>
 <section class="band wash"><h2>What processing adds</h2><p>The finished photo compared with the RAW file of the same lens, in the centre. Edges can look much sharper while real detail stays at ×1.</p>
@@ -128,11 +128,13 @@ const num=(v,d=0)=>v==null?'–':(Math.abs(v)<.5/10**d?0:v).toLocaleString('en-U
 const body=id=>D.rows.find(r=>r.cam===id)?.camera??id,cams=[];
 for(const c of D.cameras){const id=body(c.id),old=cams.find(o=>o.id===id);if(old)old.glass.push(c);else cams.push({...c,id,glass:c.lens?[c]:[],c:`var(--c${cams.length%9})`})}
 for(const r of D.rows){r.glass=r.cam;r.cam=r.camera}
-const STOPS=[14,24,35,50,85,115,170,230],LOW=Math.max(12,Math.min(...D.rows.map(r=>r.focal))),HIGH=350;
+// Just beyond where photos really are, so that all of a group show at least this wall: cameras that say 24 to 28 mm
+// show as much as 23 to 28.
+const STOPS=[13,28,37,51,71,83,122,174,230,272],LOW=Math.max(12,Math.min(...D.rows.map(r=>r.zoom))),HIGH=350;
 const KINDS=[['finished','Finished photo'],['RAW','RAW']];
 // Which photo stands for a camera that took several of one zoom.
 const CHOICES=[['fair','Fairest photo'],['sharp','Sharpest'],['soft','Softest']];
-const state={choice:'fair',mm:35,kind:'finished',own:{},corner:'top left',lens:{},aperture:{}};
+const state={choice:'fair',mm:37,kind:'finished',own:{},corner:'top left',lens:{},aperture:{}};
 // Photos in different light are different tests, so the page only ever shows one group of light.
 const ALL=D.rows,LIGHTS=[...new Set(ALL.map(r=>r.light))].map(l=>[l,ALL.filter(r=>r.light===l)]).sort((a,b)=>b[1].length-a[1].length);
 const shine=l=>{state.light=l;state.own={};D.rows=ALL.filter(r=>r.light===l);if(!D.rows.some(r=>r.kind===state.kind))state.kind=D.rows[0]?.kind??'finished'};
@@ -142,7 +144,7 @@ const lamp=l=>l.replace(/\d{4,}/g,n=>num(+n)).replace('-','–');
 const lensOf=c=>c.glass.find(l=>l.id===state.lens[c.id])??c.glass[0];
 // The apertures to choose from: those of photos that differ in it at the same zoom of the same lens.
 const apertures=(c,kind=state.kind)=>{const l=lensOf(c),all=D.rows.filter(r=>r.cam===c.id&&r.kind===kind&&r.shot.aperture&&(!l||r.glass===l.id));
- return[...new Set(all.filter(r=>all.some(o=>o.shot.aperture!==r.shot.aperture&&Math.abs(o.focal/r.focal-1)<.03)).map(r=>r.shot.aperture))].sort((a,b)=>a-b)};
+ return[...new Set(all.filter(r=>all.some(o=>o.shot.aperture!==r.shot.aperture&&Math.abs(o.zoom/r.zoom-1)<.03)).map(r=>r.shot.aperture))].sort((a,b)=>a-b)};
 const aperture=(c,kind)=>{const a=state.aperture[c.id];return apertures(c,kind).includes(a)?a:null};
 // The photos of the chosen lenses and apertures: everything but the table of all values is drawn from them.
 let chosen=[];
@@ -161,12 +163,16 @@ const usual=(cam,kind)=>{const all=chosen.filter(r=>r.cam===cam&&r.kind===kind&&
  const by={};for(const r of all)(by[r.series]??=[]).push(r);
  const far=l=>done&&kind==='RAW'?Math.abs(Math.max(...l.map(r=>r.megapixels))-done.megapixels):0;
  return Object.values(by).sort((a,b)=>(Math.abs(far(a)-far(b))>5?far(a)-far(b):b.length-a.length))[0]||[]};
-const NEAR=1.07; // Photos this close to the chosen zoom count as taken at it.
+// Every score counts lines over the same mm of wall, whatever a camera calls its zoom: `zoom` is measured on the
+// chart, `focal` is only a name. The height of the wall for a zoom, in mm:
+const tall=mm=>D.wall/mm;
+const NEAR=1.01; // A photo must show all of it, but for the last percent.
+const CLOSE=1.07; // Photos cut by less than this are preferred to those that are cropped more.
 const own=r=>{const l=cams.find(c=>c.id===r.cam).lenses;return l==='zoom'||l.some(m=>Math.abs(r.focal/m-1)<.08)};
 // The photo for a zoom: the longest one that is not longer than that, else the widest there is.
 const source=(cam,kind,mm)=>{const r=closest(cam,kind,mm);if(!r||r.values.real!=null)return r;
- // Nothing can be measured there: a slightly longer photo says more.
- return chosen.filter(o=>o.cam===cam&&o.kind===kind&&o.values.real!=null&&o.focal>mm&&o.focal<mm*1.15).sort((a,b)=>a.focal-b.focal)[0]??r};
+ // Nothing can be measured there: a photo that shows nearly as much says more.
+ return chosen.filter(o=>o.cam===cam&&o.kind===kind&&o.values.real!=null&&o.zoom>mm&&o.zoom<=mm*NEAR).sort((a,b)=>a.zoom-b.zoom)[0]??r};
 // Of photos of one zoom, the one with the fairest setup, and the sharpest or
 // softest only if the visitor asks for it. Fair means standing straight and at the right
 // distance (as good as the best within a third of the limit, as in fair.py), then a shutter time that small shakes do
@@ -174,34 +180,39 @@ const source=(cam,kind,mm)=>{const r=closest(cam,kind,mm);if(!r||r.values.real!=
 // the better placed one, or the usual series of the camera if that is within 0.3 degrees.
 const ALIKE=1/3,SLOW=1/20;
 const fairest=(rows,kind,like,top,choice='fair')=>{const keep=test=>{const some=rows.filter(test);if(some.length)rows=some};
+ // Lines on the same mm of wall.
+ const real=r=>(r.values.real??0)*r.zoom/top;
  keep(r=>r.values.real!=null);
- if(choice!=='fair'){const way=choice==='sharp'?1:-1;return[...rows].sort((a,b)=>way*(b.values.real-a.values.real))[0]}
+ if(choice!=='fair'){const way=choice==='sharp'?1:-1;return[...rows].sort((a,b)=>way*(real(b)-real(a)))[0]}
  const off=r=>r.off??1,least=Math.min(...rows.map(off));keep(r=>off(r)<=least+ALIKE+1e-9);
  keep(r=>!(r.shot.seconds>SLOW));if(kind==='RAW')keep(r=>like.has(r));
- const real=r=>r.values.real??0,line=rows.map(real).sort((a,b)=>a-b),n=line.length,mid=(line[n-1>>1]+line[n>>1])/2,from=r=>Math.round(Math.abs(real(r)-mid)*1e6),away=r=>Math.round(Math.abs(r.focal/top-1)/.03);
+ const line=rows.map(real).sort((a,b)=>a-b),n=line.length,mid=(line[n-1>>1]+line[n>>1])/2,from=r=>Math.round(Math.abs(real(r)-mid)*1e6),away=r=>Math.round(Math.abs(r.zoom/top-1)/.03);
  return[...rows].sort((a,b)=>from(a)-from(b)||away(a)-away(b)||(Math.abs(off(a)-off(b))>.1?off(a)-off(b):like.has(b)-like.has(a)||off(a)-off(b)))[0]};
 // The photo for the corners: only one close to the chosen zoom, by the same rules as above.
 const REACH=1.35;
-const cornered=(all,mm,kind,like,choice)=>{const far=r=>Math.abs(Math.log(r.focal/mm)),near=all.filter(r=>r.corners).sort((a,b)=>far(a)-far(b)),top=near[0]?.focal;
- return{top,r:top&&far(near[0])<=Math.log(REACH)?fairest(near.filter(r=>Math.abs(r.focal/top-1)<.06),kind,like,top,choice):null}};
+const cornered=(all,mm,kind,like,choice)=>{const far=r=>Math.abs(Math.log(r.zoom/mm)),near=all.filter(r=>r.corners).sort((a,b)=>far(a)-far(b)),top=near[0]?.zoom;
+ return{top,r:top&&far(near[0])<=Math.log(REACH)?fairest(near.filter(r=>Math.abs(r.zoom/top-1)<.06),kind,like,top,choice):null}};
 const closest=(cam,kind,mm)=>{const all=chosen.filter(r=>r.cam===cam&&r.kind===kind),like=new Set(usual(cam,kind));
- let fit=all.filter(r=>r.focal<=mm*NEAR);if(fit.some(r=>r.values.real!=null))fit=fit.filter(r=>r.values.real!=null);
- const far=f=>Math.abs(Math.log(f/mm)),at=fit.filter(r=>r.focal>=mm/NEAR).map(r=>r.focal).sort((a,b)=>far(a)-far(b)),top=at.length?at[0]:fit.length?Math.max(...fit.map(r=>r.focal)):Math.min(...all.map(r=>r.focal));
- return fairest((fit.length?fit:all).filter(r=>Math.abs(r.focal/top-1)<.06),kind,like,top,state.choice)};
+ let fit=all.filter(r=>r.zoom<=mm*NEAR);if(fit.some(r=>r.values.real!=null))fit=fit.filter(r=>r.values.real!=null);
+ const far=f=>Math.abs(Math.log(f/mm)),at=fit.filter(r=>r.zoom>=mm/CLOSE).map(r=>r.zoom).sort((a,b)=>far(a)-far(b)),top=at.length?at[0]:fit.length?Math.max(...fit.map(r=>r.zoom)):Math.min(...all.map(r=>r.zoom));
+ return fairest((fit.length?fit:all).filter(r=>Math.abs(r.zoom/top-1)<.06),kind,like,top,state.choice)};
 // Cropping keeps the pixels but uses fewer of them: finer sizes of the smaller picture, and coarser noise.
-const FINER=['centre','peaked','finest','texture','real','sensor','perfect lens'],COARSER=['grain','colour noise','halo','fringes'],WHOLE=['corners','worst','distortion','dark','fringes','sideways tilt','upright tilt'];
-const cropped=(r,mm)=>{const part=Math.min(r.focal/mm,1),k=part>1/NEAR?1:part,v={...r.values};
- for(const n of FINER)if(v[n]!=null)v[n]*=k;for(const n of COARSER)if(v[n]!=null)v[n]/=k;return{r,k,v,q:k,curves:r.curves}};
+// A photo that shows less wall than asked for has no score there.
+const FINER=['centre','peaked','finest','texture','real','sensor','perfect lens'],COARSER=['grain','colour noise','halo'],EDGES=['corners','worst'],WHOLE=[...EDGES,'distortion','dark','fringes','sideways tilt','upright tilt'];
+const cropped=(r,mm)=>{const k=r.zoom/mm,far=k>NEAR,v={...r.values};
+ for(const n of FINER)if(v[n]!=null)v[n]=far?null:v[n]*k;for(const n of COARSER)if(v[n]!=null)v[n]=far?null:v[n]/k;return{r,k,far,v,q:k,curves:far?{}:r.curves}};
+// Values of the corners, which are the same places on the wall in every photo, counted over the same height too.
+const outer=(r,n,mm)=>r.values[n]==null?null:r.values[n]*(EDGES.includes(n)?r.zoom/mm:n==='fringes'?mm/r.zoom:1);
 // A real zoom lens loses nothing between two photos: estimate from both, instead of cropping the wider one.
 const mix=(a,b,t)=>Array.isArray(a)?a.map((x,i)=>x+(b[i]-x)*t):a+(b-a)*t;
 const both=(a,b,t)=>Object.fromEntries(Object.keys(a).filter(k=>a[k]!=null&&b[k]!=null&&typeof a[k]!=='string').map(k=>[k,mix(a[k],b[k],t)]));
-const between=(r,mm)=>{if(cams.find(c=>c.id===r.cam).lenses!=='zoom'||Math.abs(r.focal/mm-1)<.03)return;
- const all=chosen.filter(o=>o.cam===r.cam&&o.kind===r.kind&&o.series===r.series&&o.values.real!=null).sort((a,b)=>a.focal-b.focal),hi=all.find(o=>o.focal>mm),lo=all.filter(o=>o.focal<=mm).pop();
- if(!lo||!hi)return;const t=Math.log(mm/lo.focal)/Math.log(hi.focal/lo.focal);
- return{r:lo,k:lo.focal/mm,q:1,v:both(lo.values,hi.values,t),curves:both(lo.curves,hi.curves,t),pair:[lo.focal,hi.focal]}};
+const between=(r,mm)=>{if(cams.find(c=>c.id===r.cam).lenses!=='zoom'||Math.abs(r.zoom/mm-1)<.03)return;
+ const all=chosen.filter(o=>o.cam===r.cam&&o.kind===r.kind&&o.series===r.series&&o.values.real!=null).sort((a,b)=>a.zoom-b.zoom),hi=all.find(o=>o.zoom>mm),lo=all.filter(o=>o.zoom<=mm).pop();
+ if(!lo||!hi)return;const t=Math.log(mm/lo.zoom)/Math.log(hi.zoom/lo.zoom);
+ return{r:lo,k:lo.zoom/mm,q:1,v:both(lo.values,hi.values,t),curves:both(lo.curves,hi.curves,t),pair:[lo.focal,hi.focal]}};
 const look=(cam,kind,mm,hand)=>{const r=hand??source(cam,kind,mm);return r&&(!hand&&between(r,mm)||cropped(r,mm))};
 const now=()=>cams.map(c=>{const id=state.own[c.id+state.kind];return{...c,...look(c.id,state.kind,state.mm,id==null?null:ALL[id])}}).filter(c=>c.r);
-const how=c=>c.pair?`real zoom, estimated from ${c.pair.join(' and ')} mm`:c.k<1?`cropped from ${c.r.focal} mm`:c.r.focal>state.mm*NEAR?`${c.r.focal} mm, closest photo`:own(c.r)?`${c.r.focal} mm, real lens`:`${c.r.focal} mm, zoomed by the camera`;
+const how=c=>c.pair?`real zoom, estimated from ${c.pair.join(' and ')} mm`:c.far?`${c.r.focal} mm shows less wall than this`:c.k<1/CLOSE?`cropped from ${c.r.focal} mm`:`${c.r.focal} mm, ${own(c.r)?'real lens':'zoomed by the camera'}${c.k<1/NEAR?', cut to the same wall':''}`;
 const lit=r=>r.lux?`~${num(r.lux)} lux`:'';
 const crooked=r=>r.off>1?r.angle>3?`${num(r.angle,1)}° from straight in front, no better photo`:'not at the right distance, no better photo':'';
 const range=(r,k)=>r.range&&r.photos>1?`${num(r.range[0]*k)} to ${num(r.range[1]*k)} in ${r.photos} photos${r.unstable?', unstable: the rounds differ':''}`:'';
@@ -227,13 +238,13 @@ function glass(){
  $('glass').replaceChildren(...cams.map(c=>[c,menus(c,'bar')]).filter(([,m])=>m.length).flatMap(([c,m])=>[el('span',{class:'soft'},c.name),...m]))
 }
 function hero(){
- const list=now(),best=list.filter(c=>c.v.real!=null&&c.r.focal<=state.mm*NEAR).sort((a,b)=>b.v.real-a.v.real),[a,b]=best,times=b&&a.v.real/b.v.real,at=`At ${Math.round(state.mm)} mm, `;
+ const list=now(),best=list.filter(c=>c.v.real!=null).sort((a,b)=>b.v.real-a.v.real),[a,b]=best,times=b&&a.v.real/b.v.real,at=`At ${Math.round(state.mm)} mm, `;
  $('finding').textContent=!b?'Camera sharpness test':times<1.05?`${at}${a.name} and ${b.name} show about the same real detail`:`${at}${a.name} shows ${num(times,1)} times the real detail of ${b.name}`;
- $('lead').textContent=`In the centre of ${state.kind==='RAW'?'RAW files':'finished photos'}. Every camera photographed the same printed chart from about the same spot, 2.2 m away, in ${lamp(state.light??'unknown light')}. Values are line widths per picture height (LW/PH).`;
- $('hero').replaceChildren(...list.map(c=>{const v=c.v,w=x=>`width:${(x||0)/most[state.kind]*78}%`,all=chosen.filter(r=>r.cam===c.id&&r.kind===state.kind).sort((a,b)=>a.focal-b.focal);
+ $('lead').textContent=`In the centre of ${state.kind==='RAW'?'RAW files':'finished photos'}. Every camera photographed the same printed chart from about the same spot, 2.2 m away, in ${lamp(state.light??'unknown light')}. Every value counts line widths over exactly the same ${num(tall(state.mm))} mm of wall, whatever the cameras call that zoom (LW/PH).`;
+ $('hero').replaceChildren(...list.map(c=>{const v=c.v,w=x=>`width:${(x||0)/most[state.kind]*78}%`,all=chosen.filter(r=>r.cam===c.id&&r.kind===state.kind).sort((a,b)=>a.zoom-b.zoom);
   const menu=el('select',{id:'photo-'+c.id,'aria-label':`Photo of ${c.name}`},el('option',{value:''},`${CHOICES.find(([k])=>k===state.choice)[1].replace(' photo','')} photo for this zoom`),...all.map(r=>el('option',{value:r.id},`${r.focal} mm${own(r)?', real lens':''}, ${what(r)}`)));
-  menu.value=state.own[c.id+state.kind]??'';menu.addEventListener('change',()=>{const k=c.id+state.kind;if(menu.value==='')delete state.own[k];else{state.own[k]=+menu.value;state.mm=ALL[+menu.value].focal}draw();$('photo-'+c.id)?.focus()});
-  const bars=el('div',{},el('div',{class:'track'},el('i',{style:w(v.real)}),el('strong',{},v.real==null?'chart too small to measure':num(v.real))),el('div',{class:'track thin'},el('i',{style:w(v.centre)}),num(v.centre)+more(c.r,'centre')));
+  menu.value=state.own[c.id+state.kind]??'';menu.addEventListener('change',()=>{const k=c.id+state.kind;if(menu.value==='')delete state.own[k];else{state.own[k]=+menu.value;state.mm=ALL[+menu.value].zoom}draw();$('photo-'+c.id)?.focus()});
+  const bars=el('div',{},el('div',{class:'track'},el('i',{style:w(v.real)}),el('strong',{},c.far?'no photo this wide':v.real==null?'chart too small to measure':num(v.real))),el('div',{class:'track thin'},el('i',{style:w(v.centre)}),num(v.centre)+more(c.r,'centre')));
   hover(bars,c.name+', '+how(c)+(c.r.lens&&!c.glass.length?`. ${c.r.lens}`:''),[[c.c,num(v.real),'real detail'],...most_of(c.v),['',num(v.centre)+more(c.r,'centre'),'edge sharpness'],['',num(v.texture)+more(c.r,'texture'),'texture'],['',num(v.kept)+'%','of texture kept']]);
   return el('div',{class:'row',style:`--c:${c.c}`},el('div',{},el('b',{},c.name),...menus(c,'row'),el('small',{style:'display:block'},how(c)+(apertures(c).length>1?`, f/${c.r.shot.aperture}`:'')),!c.pair&&range(c.r,c.k)?el('small',{style:'display:block'},range(c.r,c.k)):'',crooked(c.r)?el('small',{style:'display:block'},crooked(c.r)):'',menu),bars)}));
  const gone=cams.filter(c=>!D.rows.some(r=>r.cam===c.id)).map(c=>c.name),not=cams.filter(c=>!gone.includes(c.name)&&!list.some(l=>l.id===c.id)).map(c=>c.name);
@@ -246,25 +257,21 @@ const drawn=()=>{const{src,sheet:[w,h],wall,board}=D.drawing,[x,y]=D.rows.some(r
  return[[0,0],[-1,-1],[1,-1],[-1,1],[1,1]].map(([a,b])=>[src,[a*x/2-w/2,b*y/2-h/2,w,h]])};
 const pictures=c=>c===PRINT?drawn():[[c.r.view.whole,c.r.view.wholeAt],[c.r.view.sheet,c.r.view.sheetAt]];
 const put=(n,[x,y,w,h],cx,cy,wide,tall)=>n.style.cssText=`left:${((x-cx)/wide+.5)*100}%;top:${((y-cy)/tall+.5)*100}%;width:${w/wide*100}%;height:${h/tall*100}%`;
-function original(across){
+function original(wide,high){
  let k=cards.drawing;if(!k){const box=el('button',{type:'button',class:'view drawn','aria-label':'Original drawing: enlarge or shrink'},...drawn().map(([src])=>el('img',{alt:'',src}))),f=el('figure',{style:`--c:${PRINT.c}`},box,el('figcaption',{},el('span',{class:'soft'},'What was sent to the printer. The real sheets hang a few mm off.')));
-  box.append(el('span',{class:'tag'},el('span',{class:'dot'}),el('b',{},PRINT.name)));box.addEventListener('click',()=>f.classList.toggle('big'));box.style.aspectRatio=3/2;k=cards.drawing={f,box}}
- // As wide as the middle one of the photos, by their diagonals.
- const d=across.sort((a,b)=>a-b)[across.length>>1]/Math.hypot(3,2);drawn().forEach(([,at],i)=>put(k.box.children[i],at,0,0,3*d,2*d));return k.f}
+  box.append(el('span',{class:'tag'},el('span',{class:'dot'}),el('b',{},PRINT.name)));box.addEventListener('click',()=>f.classList.toggle('big'));k=cards.drawing={f,box}}
+ k.box.style.aspectRatio=wide/high;drawn().forEach(([,at],i)=>put(k.box.children[i],at,0,0,wide,high));return k.f}
 function views(){
- const list=now(),across=[];
+ const list=now(),shape=Math.min(...list.map(c=>{const[,,w,h]=c.r.view.photo??c.r.view.wholeAt;return w/h})),high=tall(state.mm),wide=high*shape;
  for(const c of list){let k=cards[c.id];if(!k){const a=el('img',{alt:''}),b=el('img',{alt:''}),box=el('button',{type:'button',class:'view','aria-label':`Photo of ${c.name}: enlarge or shrink`},a,b),text=el('span',{class:'soft'}),tag=el('span',{class:'tag'}),f=el('figure',{style:`--c:${c.c}`},box,el('figcaption',{},text));box.append(tag);
    box.addEventListener('click',()=>f.classList.toggle('big'));k=cards[c.id]={a,b,text,tag,f}}
   if(k.id!==c.r.id){k.id=c.r.id;k.a.src=c.r.view.whole;k.b.src=c.r.view.sheet}
-  // The part of the photo that is seen: as close to the middle sheet as the photo's borders allow.
-  const[x0,y0,W,H]=c.r.view.photo??c.r.view.wholeAt,wide=W*(c.r.focal>state.mm*NEAR?c.r.focal/state.mm:c.k),tall=wide*H/W,
-   mid=(from,size,seen)=>seen<size?Math.min(from+size-seen/2,Math.max(from+seen/2,0)):from+size/2,cx=mid(x0,W,wide),cy=mid(y0,H,tall);
-  k.f.firstChild.style.aspectRatio=W/H;
-  across.push(Math.hypot(wide,tall));for(const[n,at]of[[k.a,c.r.view.wholeAt],[k.b,c.r.view.sheetAt]])put(n,at,cx,cy,wide,tall);
+  // The same piece of wall for all, around the middle sheet, in the narrowest of their shapes.
+  k.f.firstChild.style.aspectRatio=shape;for(const[n,at]of[[k.a,c.r.view.wholeAt],[k.b,c.r.view.sheetAt]])put(n,at,0,0,wide,high);
   const s=c.r.shot,took=[s.aperture&&`f/${s.aperture}`,iso(s),s.seconds&&speed(s.seconds).replace(' ','\u00a0')].filter(Boolean).join(' · ');
-  k.tag.replaceChildren(el('span',{class:'dot'}),el('b',{},c.name),` · ${c.r.focal} mm ${c.k<1?'cropped':own(c.r)?'lens':'zoom'}`,took?el('span',{class:'shot'},` · ${took}`):'',lit(c.r)?` · ${lit(c.r)}`:'');
+  k.tag.replaceChildren(el('span',{class:'dot'}),el('b',{},c.name),` · ${c.r.focal} mm ${c.k<1/CLOSE?'cropped':own(c.r)?'lens':'zoom'}`,took?el('span',{class:'shot'},` · ${took}`):'',lit(c.r)?` · ${lit(c.r)}`:'');
   k.text.textContent=`${c.pair?`picture cropped from ${c.r.focal} mm`:how(c)}, ${what(c.r)}${shot(c.r)?`. ${shot(c.r)}`:''}${c.r.lens?`. ${c.r.lens}`:''}`}
- const f=[...across.length?[original(across)]:[],...list.map(c=>cards[c.id].f)],h=$('views');if(f.length!==h.children.length||f.some((n,i)=>h.children[i]!==n))h.replaceChildren(...f)
+ const f=[...list.length?[original(wide,high)]:[],...list.map(c=>cards[c.id].f)],h=$('views');if(f.length!==h.children.length||f.some((n,i)=>h.children[i]!==n))h.replaceChildren(...f)
 }
 // Two photos on top of each other, both placed in mm around the middle sheet.
 function duo(){
@@ -286,10 +293,10 @@ function corners(){
  const n=CORNERS.indexOf(state.corner),kind=state.kind,list=cams.map(c=>{const id=state.own[c.id+kind],hand=id==null?null:ALL[id];return{...c,...hand?.corners?{r:hand}:cornered(chosen.filter(r=>r.cam===c.id&&r.kind===kind),state.mm,kind,new Set(usual(c.id,kind)),state.choice)}});
  for(const b of $('corner').children)b.setAttribute('aria-pressed',b.dataset.v===state.corner);
  const have=list.filter(c=>c.r),fig=(src,name,small,c)=>el('figure',{style:`--c:${c}`},el('img',{src,alt:`Corner close-up: ${name}`}),el('figcaption',{},el('b',{},el('span',{class:'dot'}),name),el('span',{class:'soft'},small)));
- $('corners').replaceChildren(...have.length?[fig(D.printed,'What was printed','The original drawing, the same on every sheet',PRINT.c)]:[],...have.map(c=>fig(c.r.corners[n],c.name,`${c.r.focal} mm photo${Math.abs(Math.log(c.r.focal/state.mm))>Math.log(NEAR)?`, the closest to ${Math.round(state.mm)} mm`:''}, ${what(c.r)}. Corners ${num(c.r.values.corners)}${more(c.r,'corners')}, centre ${num(c.r.values.centre)}${more(c.r,'centre')} LW/PH`,c.c)));
+ $('corners').replaceChildren(...have.length?[fig(D.printed,'What was printed','The original drawing, the same on every sheet',PRINT.c)]:[],...have.map(c=>fig(c.r.corners[n],c.name,`${c.r.focal} mm photo${Math.abs(Math.log(c.r.zoom/state.mm))>Math.log(CLOSE)?`, the closest to ${Math.round(state.mm)} mm`:''}, ${what(c.r)}. Corners ${num(outer(c.r,'corners',state.mm))}${more(c.r,'corners')}, centre ${num(c.r.values.centre*c.r.zoom/state.mm)}${more(c.r,'centre')} LW/PH on the same wall`,c.c)));
  const at=Math.round(state.mm),none=list.filter(c=>!c.r),no=none.filter(c=>!c.top),other=none.filter(c=>c.top),names=l=>l.map(c=>c.name).join(', '),photo=kind==='RAW'?'RAW file':'photo';
  $('nocorner').textContent=[no.length&&`No ${photo} with all five sheets at any zoom: ${names(no)}.`,!have.length&&other.length?`No ${photo} close to ${at} mm shows all five sheets${at>60?': so far zoomed in, only the middle one is in view':' large enough'}. Choose a zoom that has them:`:other.length&&`Only at another zoom: ${names(other)}.`].filter(Boolean).join(' ');
- $('cornerzoom').replaceChildren(...(have.length?[...new Set(other.map(c=>c.top))].sort((a,b)=>a-b):STOPS.filter(mm=>other.some(c=>Math.abs(Math.log(c.top/mm))<Math.log(NEAR)))).map(mm=>{const b=el('button',{type:'button'},`${mm} mm`);b.addEventListener('click',()=>go(mm));return b}));
+ $('cornerzoom').replaceChildren(...(have.length?[...new Set(other.map(c=>c.top))].sort((a,b)=>a-b):STOPS.filter(mm=>other.some(c=>Math.abs(Math.log(c.top/mm))<Math.log(CLOSE)))).map(mm=>{const b=el('button',{type:'button'},`${Math.round(mm)} mm`);b.addEventListener('click',()=>go(mm));return b}));
 }
 // Good eyes separate lines of one arc minute: [use, picture height in cm, distance in cm].
 const USES=[['Phone screen',7,30],['27-inch 4K screen',33.6,60],['A3 print',29.7,40],['A2 print, close',42,40]].map(([n,h,d])=>[n,`${num(h)} cm high, seen from ${d} cm`,2*Math.atan(h/2/d)*180/Math.PI*60]);
@@ -338,15 +345,15 @@ function lines(host,list,o){
  pad.addEventListener('pointerleave',()=>{cross.setAttribute('visibility','hidden');limits(null);hush()});svg.append(most,pad);host.replaceChildren(svg)
 }
 // The zooms that the chart shows, in mm.
-const FROM=13,TO=240,steps=Array.from({length:141},(_,i)=>+(Math.exp(Math.log(FROM)+i/140*Math.log(TO/FROM))).toFixed(1));
-const ticks=W=>W>640?STOPS:[14,24,35,50,85,230];
+const FROM=13,TO=280,steps=Array.from({length:141},(_,i)=>+(Math.exp(Math.log(FROM)+i/140*Math.log(TO/FROM))).toFixed(1));
+const ticks=W=>W>640?STOPS:[13,28,51,83,230];
 const kept={};
-const through=(cam,kind)=>kept[cam+kind]??=steps.map(mm=>[mm,look(cam,kind,mm)]).filter(([mm,l])=>l?.v.real!=null&&l.r.focal<=mm*NEAR);
+const through=(cam,kind)=>kept[cam+kind]??=steps.map(mm=>[mm,look(cam,kind,mm)]).filter(([,l])=>l?.v.real!=null);
 function zoom(){
  const list=cams.map(c=>({...c,pts:through(c.id,state.kind).map(([mm,l])=>[mm,l.v.real]),most:new Map(through(c.id,state.kind).map(([mm,l])=>[mm,l.v])),
-  dots:chosen.filter(r=>r.cam===c.id&&r.kind===state.kind&&r.values.real!=null&&r.focal>=FROM&&r.focal<=TO).map(r=>[r.focal,r.values.real,own(r)])})).filter(s=>s.pts.length);
+  dots:chosen.filter(r=>r.cam===c.id&&r.kind===state.kind&&r.values.real!=null&&r.zoom>=FROM&&r.zoom<=TO).map(r=>[r.zoom,r.values.real,own(r)])})).filter(s=>s.pts.length);
  const top=Math.ceil(Math.max(...list.flatMap(s=>[...s.pts,...s.dots].map(p=>p[1])))/1000)*1000;legend($('zoomkey'),list);
- lines($('zoom'),list,{h:400,most:1,names:innerWidth>640,here:state.mm>=FROM&&state.mm<=TO?state.mm:0,pick:go,x:[FROM,TO],fx:Math.log,y:[0,top],ys:Array.from({length:top/1000+1},(_,i)=>i*1000),xs:ticks($('zoom').clientWidth),unit:'Focal length, mm (35 mm equivalent)',title:x=>`At ${Math.round(x)} mm`,label:'Real detail at every focal length for each camera'})
+ lines($('zoom'),list,{h:400,most:1,names:innerWidth>640,here:state.mm>=FROM&&state.mm<=TO?state.mm:0,pick:go,x:[FROM,TO],fx:Math.log,y:[0,top],ys:Array.from({length:top/1000+1},(_,i)=>i*1000),xs:ticks($('zoom').clientWidth),unit:'Zoom by the wall it shows, mm on full frame',title:x=>`At ${Math.round(x)} mm`,label:'Real detail at every focal length for each camera'})
 }
 function curves(){
  const list=now().filter(c=>c.curves.edges),at=Array.from({length:101},(_,i)=>i*50);legend($('curvekey'),list);
@@ -363,12 +370,12 @@ function reading(){
  lines($('reading'),list,{h:330,mark:1,level:50,x:[0,5500],fx:x=>x,y:[0,100],ys:[0,25,50,75,100],xs:[0,1000,2000,3000,4000,5000],unit:'Fineness, LW/PH',title:x=>`Really printed at ${num(x)} LW/PH`,label:'Share of each photo that matches the print, by fineness, with the 50% crossing'})
 }
 function map(){
- const all=chosen.filter(r=>r.kind===state.kind&&r.values.real!=null&&r.values.centre!=null),list=now().filter(c=>c.v.real!=null&&c.v.centre!=null),top=Math.ceil(Math.max(...D.rows.flatMap(r=>[r.values.real||0,r.values.centre||0]))/1000)*1000;
+ const all=chosen.filter(r=>r.kind===state.kind&&r.values.real!=null&&r.values.centre!=null&&r.zoom<=state.mm*NEAR),list=now().filter(c=>c.v.real!=null&&c.v.centre!=null),top=Math.ceil(Math.max(...D.rows.flatMap(r=>[r.values.real||0,r.values.centre||0]))/1000)*1000;
  const host=$('map'),W=Math.max(host.clientWidth,260),H=Math.min(560,Math.max(340,W*.62)),L=48,R=14,T=14,B=42,X=v=>L+v/top*(W-L-R),Y=v=>T+(1-v/top)*(H-T-B),svg=sv('svg',{viewBox:`0 0 ${W} ${H}`,height:H,role:'group','aria-label':'Real detail against edge sharpness for every photo'});
  for(let t=0;t<=top;t+=1000)svg.append(sv('line',{x1:L,x2:W-R,y1:Y(t),y2:Y(t),stroke:'var(--line)'}),sv('text',{x:L-7,y:Y(t)+4,'text-anchor':'end'},num(t)),sv('text',{x:X(t),y:H-B+18,'text-anchor':t===top?'end':'middle'},t===top&&W<500?'':num(t)));
  svg.append(sv('line',{x1:X(0),y1:Y(0),x2:X(top),y2:Y(top),stroke:'var(--soft)','stroke-width':1.5,'stroke-dasharray':'6 4'}),sv('text',{x:(L+W-R)/2,y:H-4,'text-anchor':'middle'},'Edge sharpness (MTF50), LW/PH'),sv('text',{x:L+8,y:T+14,class:'name'},'↑ Real detail, LW/PH'),sv('text',{x:W-R-6,y:Y(top*.05),'text-anchor':'end'},'Looks sharper than it is'),sv('text',{x:X(top*.05),y:Y(top*.6)},'Sharper than it looks'));
  const told=(n,c,r,v,t)=>hover(n,`${c.name}, ${t}`,[[c.c,num(v.real),'real detail'],['',num(v.centre)+more(r,'centre'),'edge sharpness'],['','×'+num(v.real/v.centre,2),'real for each unit of crispness']]);
- for(const r of all){const c=cams.find(c=>c.id===r.cam);svg.append(told(sv('circle',{cx:X(r.values.centre),cy:Y(r.values.real),r:4,fill:c.c,opacity:.38}),c,r,r.values,about(r)))}
+ for(const r of all){const c=cams.find(c=>c.id===r.cam),v=cropped(r,state.mm).v;svg.append(told(sv('circle',{cx:X(v.centre),cy:Y(v.real),r:4,fill:c.c,opacity:.38}),c,r,v,about(r)))}
  const names=[];
  for(const c of [...list].sort((a,b)=>b.v.real-a.v.real)){const x=X(c.v.centre),y=Y(c.v.real),text=short(c.name)+more(c.r,'centre'),wide=text.length*7.4,left=x+12+wide>W-R,x0=left?x-12-wide:x+12;let at=y+4;
   while(names.some(n=>Math.abs(n.at-at)<16&&x0<n.x1&&x0+wide>n.x0))at+=4;names.push({at,x0,x1:x0+wide});
@@ -376,8 +383,8 @@ function map(){
  legend($('mapkey'),list);host.replaceChildren(svg)
 }
 function process(){
- const list=cams.flatMap(c=>usual(c.id,'finished').map(r=>{const raw=chosen.filter(o=>o.cam===c.id&&o.kind==='RAW'&&Math.abs(o.focal/r.focal-1)<.05).sort((a,b)=>Math.abs(a.megapixels-r.megapixels)-Math.abs(b.megapixels-r.megapixels)||(series(b)===series(r))-(series(a)===series(r)))[0];
-  return raw&&raw.values.real&&r.values.real&&{...c,r,edge:r.values.centre/raw.values.centre,real:r.values.real/raw.values.real}}).filter(Boolean));
+ const list=cams.flatMap(c=>usual(c.id,'finished').map(r=>{const raw=chosen.filter(o=>o.cam===c.id&&o.kind==='RAW'&&Math.abs(o.zoom/r.zoom-1)<.05).sort((a,b)=>Math.abs(a.megapixels-r.megapixels)-Math.abs(b.megapixels-r.megapixels)||(series(b)===series(r))-(series(a)===series(r)))[0];
+  return raw&&raw.values.real&&r.values.real&&{...c,r,edge:r.values.centre*r.zoom/(raw.values.centre*raw.zoom),real:r.values.real*r.zoom/(raw.values.real*raw.zoom)}}).filter(Boolean));
  const top=Math.max(1,...list.map(c=>Math.max(c.edge,c.real)));
  $('process').replaceChildren(...list.map(c=>hover(el('div',{class:'row',style:`--c:${c.c}`},el('div',{},el('b',{},c.name),el('small',{},about(c.r))),
   el('div',{},el('div',{class:'track'},el('i',{style:`width:${c.real/top*80}%`}),el('strong',{},'×'+num(c.real,2))),el('div',{class:'track thin'},el('i',{style:`width:${c.edge/top*80}%`}),'×'+num(c.edge,2)+more(c.r,'centre')))),`${c.name}, ${c.r.focal} mm`,[[c.c,'×'+num(c.real,2),'real detail'],['','×'+num(c.edge,2)+more(c.r,'centre'),'edge sharpness']])))
@@ -402,9 +409,9 @@ const METRICS=[
 ['sideways tilt','Left or right','Plus: the left is sharper. Lens fault, or camera not straight.',0,'%'],
 ['upright tilt','Top or bottom','Plus: the top is sharper. Lens fault, or camera not straight.',0,'%']];
 function metrics(){
- $('metricsfor').textContent=`${state.kind==='RAW'?'RAW files':'Finished photos'} at ${Math.round(state.mm)} mm. Corner, distortion and side values always come from a whole photo, so they are not cropped; hover to see which.`;
- $('metrics').replaceChildren(...METRICS.map(([k,t,p,d,u])=>{const list=now().map(c=>{if(!WHOLE.includes(k)||c.r.values[k]!=null)return{...c,from:c.r,n:WHOLE.includes(k)?c.r.values[k]:c.v[k]};
-   const from=chosen.filter(r=>r.cam===c.id&&r.kind===state.kind&&r.values[k]!=null).sort((a,b)=>Math.abs(Math.log(a.focal/state.mm))-Math.abs(Math.log(b.focal/state.mm)))[0];return{...c,from,n:from?.values[k]}}),vs=list.map(c=>c.n).filter(v=>v!=null);
+ $('metricsfor').textContent=`${state.kind==='RAW'?'RAW files':'Finished photos'} at ${Math.round(state.mm)} mm. Corner, distortion and side values always come from a whole photo, counted over the same height of wall; hover to see which.`;
+ $('metrics').replaceChildren(...METRICS.map(([k,t,p,d,u])=>{const list=now().map(c=>{if(!WHOLE.includes(k)||c.r.values[k]!=null)return{...c,from:c.r,n:WHOLE.includes(k)?outer(c.r,k,state.mm):c.v[k]};
+   const from=chosen.filter(r=>r.cam===c.id&&r.kind===state.kind&&r.values[k]!=null).sort((a,b)=>Math.abs(Math.log(a.zoom/state.mm))-Math.abs(Math.log(b.zoom/state.mm)))[0];return{...c,from,n:from&&outer(from,k,state.mm)}}),vs=list.map(c=>c.n).filter(v=>v!=null);
   if(!vs.length)return null;
   const lo=Math.min(0,...vs),hi=Math.max(0,...vs),span=hi-lo||1,zero=-lo/span*100;
   return el('div',{},el('h3',{},t),el('p',{class:'soft'},p),...list.map(c=>{const v=c.n;
@@ -415,8 +422,8 @@ const short=n=>n.replace(/^(Sony|Samsung|vivo|Apple|Google|iPhone) (?=\S)/,(m,b)
 function tables(){
  const names=Object.entries(D.titles),order=new Map(cams.map((c,i)=>[c.id,i]));
  $('tables').replaceChildren(...KINDS.map(([k,t])=>{const rows=D.rows.filter(r=>r.kind===k&&r.values.centre!=null).sort((a,b)=>order.get(a.cam)-order.get(b.cam)||a.focal-b.focal);
-  return el('details',{},el('summary',{},`${t}: ${rows.length} series`),el('div',{class:'scroll'},el('table',{},el('thead',{},el('tr',{},...['Camera',...names.map(n=>n[1]),'Photos','Spread %'].map(h=>el('th',{},h)))),
-   el('tbody',{},...rows.map(r=>el('tr',{},el('td',{},`${cams[order.get(r.cam)].name}, ${cams[order.get(r.cam)].glass.length>1?r.lens+', ':''}${about(r)}`),...names.map(([n])=>{const v=r.values[n];return el('td',{},num(v,v!=null&&Math.abs(v)<10?2:0)+more(r,n))}),el('td',{},r.photos),el('td',{},num(r.spread,1))))))))}))
+  return el('details',{},el('summary',{},`${t}: ${rows.length} series`),el('div',{class:'scroll'},el('table',{},el('thead',{},el('tr',{},...['Camera','Wall, mm high',...names.map(n=>n[1]),'Photos','Spread %'].map(h=>el('th',{},h)))),
+   el('tbody',{},...rows.map(r=>el('tr',{},el('td',{},`${cams[order.get(r.cam)].name}, ${cams[order.get(r.cam)].glass.length>1?r.lens+', ':''}${about(r)}`),el('td',{},num(r.tall)),...names.map(([n])=>{const v=r.values[n];return el('td',{},num(v,v!=null&&Math.abs(v)<10?2:0)+more(r,n))}),el('td',{},r.photos),el('td',{},num(r.spread,1))))))))}))
 }
 function sheet(){
  const c=$('sheet'),q=devicePixelRatio||1,W=c.clientWidth,H=c.clientHeight,g=c.getContext('2d');c.width=W*q;c.height=H*q;g.scale(q,q);g.fillStyle='#fff';g.fillRect(0,0,W,H);
@@ -444,7 +451,7 @@ function heat(){
    c.at.forEach((l,i)=>{if(l)svg.append(sv('rect',{x:from(i),y,width:Math.min(to(i)+1,W-R)-from(i),height:ROW,'shape-rendering':'crispEdges',style:`fill:color-mix(in oklab,var(--ink) ${(6+88*l.v.real/most).toFixed(1)}%,var(--bg))`}))});
    c.out=sv('text',{x:W,y:y+20,'text-anchor':'end',class:'name'});svg.append(c.out)});
   for(const mm of ticks(W))svg.append(sv('text',{x:X(mm),y:H-20,'text-anchor':'middle'},num(mm)));
-  svg.append(sv('text',{x:(L+W-R)/2,y:H-2,'text-anchor':'middle'},'Focal length, mm (35 mm equivalent)'));
+  svg.append(sv('text',{x:(L+W-R)/2,y:H-2,'text-anchor':'middle'},'Zoom by the wall it shows, mm on full frame'));
   const here=sv('line',{y1:top-8,y2:H-34,stroke:'var(--c7)','stroke-width':2}),pad=sv('rect',{x:L,y:T,width:W-L-R,height:H-T-34,fill:'transparent',style:'cursor:pointer'});
   const step=e=>{const b=svg.getBoundingClientRect(),x=(e.clientX-b.left)*W/b.width;return steps.reduce((a,mm,i)=>Math.abs(X(mm)-x)<Math.abs(X(steps[a])-x)?i:a,0)};
   pad.addEventListener('pointermove',e=>{const i=step(e);say(e,`At ${Math.round(steps[i])} mm`,list.filter(c=>c.at[i]).sort((a,b)=>b.at[i].v.real-a.at[i].v.real).map(c=>[c.c,num(c.at[i].v.real),c.name]))});
@@ -453,19 +460,19 @@ function heat(){
   for(const t of svg.querySelectorAll('[data-room]'))if(t.getComputedTextLength()>+t.dataset.room)t.remove();
   heatOf={key,list,here}}
  const seen=now(),inside=state.mm>=FROM&&state.mm<=TO;heatOf.here.setAttribute('visibility',inside?'visible':'hidden');heatOf.here.setAttribute('x1',X(state.mm));heatOf.here.setAttribute('x2',X(state.mm));
- for(const c of heatOf.list){const s=seen.find(o=>o.id===c.id);c.out.textContent=num(s&&s.r.focal<=state.mm*NEAR?s.v.real:null)}
+ for(const c of heatOf.list){const s=seen.find(o=>o.id===c.id);c.out.textContent=num(s?s.v.real:null)}
 }
 // What a phone's own zoom keeps, compared with cropping the photo of its next shorter lens.
 function gain(){
- const sets=cams.filter(c=>Array.isArray(c.lenses)).map(c=>{const all=chosen.filter(r=>r.cam===c.id&&r.kind==='finished'&&r.values.real!=null).sort((a,b)=>a.focal-b.focal),by={};
-  for(const r of all.filter(r=>!own(r))){const base=all.filter(o=>own(o)&&o.series===r.series&&o.focal<r.focal).pop();if(base)(by[base.id]??={base,pts:[]}).pts.push([r.focal,100*r.values.real/(base.values.real*base.focal/r.focal)])}
+ const sets=cams.filter(c=>Array.isArray(c.lenses)).map(c=>{const all=chosen.filter(r=>r.cam===c.id&&r.kind==='finished'&&r.values.real!=null).sort((a,b)=>a.zoom-b.zoom),by={};
+  for(const r of all.filter(r=>!own(r))){const base=all.filter(o=>own(o)&&o.series===r.series&&o.zoom<r.zoom).pop();if(base)(by[base.id]??={base,pts:[]}).pts.push([r.zoom,100*r.values.real/(base.values.real*base.zoom/r.zoom)])}
   return{...c,runs:Object.values(by)}}).filter(c=>c.runs.length);
  const top=Math.ceil(Math.max(150,...sets.flatMap(c=>c.runs.flatMap(s=>s.pts.map(p=>p[1]))))/50)*50,ys=Array.from({length:top/25-1},(_,i)=>50+i*25);
  const middle=l=>{l=[...l].sort((a,b)=>a-b);return(l[l.length-1>>1]+l[l.length>>1])/2};
  $('gain').replaceChildren(...sets.map(c=>{const typical=middle(c.runs.flatMap(s=>s.pts.map(p=>p[1])));c.host=el('div');
   return el('div',{},el('h3',{},c.name),el('p',{class:'soft',style:'margin:2px 0 8px;font-size:14px'},`Typically ${num(typical)}% of a crop`),c.host)}));
- for(const c of sets)lines(c.host,c.runs.map(({base,pts})=>({c:c.c,name:`of a crop from ${base.focal} mm`,pts:[[base.focal,100],...pts],dots:[[base.focal,100,true],...pts.map(p=>[...p,false])]})),
-  {h:280,mark:true,x:[FROM,350],fx:Math.log,y:[50,top],ys,xs:[14,35,85,230],unit:'Focal length, mm',title:x=>`At ${x} mm`,label:`Real detail of the zoom of ${c.name} compared with cropping, in percent`});
+ for(const c of sets)lines(c.host,c.runs.map(({base,pts})=>({c:c.c,name:`of a crop from ${base.focal} mm`,pts:[[base.zoom,100],...pts],dots:[[base.zoom,100,true],...pts.map(p=>[...p,false])]})),
+  {h:280,mark:true,x:[FROM,350],fx:Math.log,y:[50,top],ys,xs:[13,37,83,230],unit:'Zoom by the wall it shows, mm',title:x=>`At ${Math.round(x)} mm`,label:`Real detail of the zoom of ${c.name} compared with cropping, in percent`});
 }
 const wide=()=>{sheet();zoom();curves();heat();gain()};
 const SPAN=Math.log(HIGH/LOW),toBar=mm=>Math.log(mm/LOW)/SPAN*1000;
@@ -473,7 +480,7 @@ const spots=()=>chosen.filter(r=>r.kind===state.kind);
 function bar(){
  $('at').textContent=`${Math.round(state.mm)} mm`;$('slider').value=toBar(state.mm);$('slider').setAttribute('aria-valuetext',`${Math.round(state.mm)} mm`);
  for(const b of $('mm').children)b.setAttribute('aria-pressed',Math.abs(b.dataset.v/state.mm-1)<.02);for(const b of $('kind').children)b.setAttribute('aria-pressed',b.dataset.v===state.kind);
- $('dots').replaceChildren(...spots().map(r=>el('i',{class:own(r)?'own':'',style:`left:${toBar(r.focal)/10}%;--c:${cams.find(c=>c.id===r.cam).c}`})))
+ $('dots').replaceChildren(...spots().map(r=>el('i',{class:own(r)?'own':'',style:`left:${toBar(r.zoom)/10}%;--c:${cams.find(c=>c.id===r.cam).c}`})))
 }
 const draw=()=>{choose();bar();glass();hero();views();duo();crops();corners();metrics();zoom();heat();reading();map();see();curves()};
 for(const id of['left','right'])$(id).addEventListener('change',e=>{state[id]=e.target.value;duo()});for(const id of['near','line'])$(id).addEventListener('input',duo);
@@ -481,8 +488,8 @@ const slide=e=>{const b=$('stage').getBoundingClientRect();$('line').value=(e.cl
 $('stage').addEventListener('pointerdown',e=>{$('stage').setPointerCapture(e.pointerId);slide(e)});$('stage').addEventListener('pointermove',e=>{if(e.buttons||e.pointerType==='mouse'&&e.buttons)slide(e)});
 let wait=0;const go=mm=>{state.mm=Math.min(HIGH,Math.max(LOW,mm));state.own={};if(!wait)wait=requestAnimationFrame(()=>{wait=0;draw()})};
 $('slider').addEventListener('input',e=>go(LOW*Math.exp(e.target.value/1000*SPAN)));
-$('dots').addEventListener('click',e=>{const b=$('dots').getBoundingClientRect(),x=(e.clientX-b.left)/b.width*1000;go(spots().map(r=>r.focal).reduce((a,c)=>Math.abs(toBar(c)-x)<Math.abs(toBar(a)-x)?c:a))});
-const hop=way=>{const l=[...new Set(spots().filter(own).map(r=>r.focal))].sort((a,b)=>way*(a-b)).find(f=>way*(f-state.mm)>state.mm*.02);if(l)go(l)};
+$('dots').addEventListener('click',e=>{const b=$('dots').getBoundingClientRect(),x=(e.clientX-b.left)/b.width*1000;go(spots().map(r=>r.zoom).reduce((a,c)=>Math.abs(toBar(c)-x)<Math.abs(toBar(a)-x)?c:a))});
+const hop=way=>{const l=[...new Set(spots().filter(own).map(r=>r.zoom))].sort((a,b)=>way*(a-b)).find(f=>way*(f-state.mm)>state.mm*.02);if(l)go(l)};
 $('before').addEventListener('click',()=>hop(-1));$('after').addEventListener('click',()=>hop(1));
 const pick=(id,list,act)=>$(id).replaceChildren(...list.map(([v,t])=>{const b=el('button',{type:'button','data-v':v,id:`${id}-${v}`},t);b.addEventListener('click',()=>act(v));return b}));
 pick('corner',CORNERS.map(c=>[c,c[0].toUpperCase()+c.slice(1)]),v=>{state.corner=v;corners()});pick('mm',STOPS.map(v=>[v,String(v)]),go);pick('kind',KINDS.filter(k=>ALL.some(r=>r.kind===k[0])),v=>{state.kind=v;draw()});

@@ -1,12 +1,14 @@
 import tempfile
 from pathlib import Path
+from typing import cast
 
 import numpy as np
+import pytest
 from PIL import Image
 from scipy import ndimage
 
-from realdetail import cameras, chart, faults, ink, photos, quality, raw
-from realdetail.shapes import Found, Point, Values
+from realdetail import cameras, chart, faults, ink, photos, quality, raw, sharpness
+from realdetail.shapes import Floats, Found, Item, Point, Unmeasured, Values
 from tests.made_up import Camera, measured, middle_of, near, value
 
 
@@ -133,3 +135,46 @@ def test_a_faultless_long_zoom_gets_nearly_all_that_its_pixels_can_hold() -> Non
     curves = photos.texture(raw.with_green(seen, seen), middle)
     assert curves is not None
     assert quality.falls_below(curves[1]) > 0.45
+
+
+def test_the_wall_that_a_photo_shows_is_measured_in_two_ways(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The dots put right what the squares get wrong."""
+    page = ink.spread(chart.printed())
+    seen = ndimage.uniform_filter(page, 4, output=np.float32)[2::4, 2::4] / 255 * 0.8 + 0.05
+    seen = seen[: len(seen) // 2 * 2, : seen.shape[1] // 2 * 2]
+    photo = raw.with_green(seen, seen)
+    middle, _ = middle_of(faults.planes(photo)[1])
+    found = photos.texture(photo, middle)
+    assert found is not None
+    assert abs(found[2]) < 0.001
+    layout = sharpness.layout
+
+    def wrong(image: Floats, places: Found) -> tuple[dict[str, Floats], float, Floats]:
+        corner, scale, along = layout(image, places)
+        return corner, scale * 1.006, along
+
+    monkeypatch.setattr(sharpness, "layout", wrong)
+    found = photos.texture(photo, middle)
+    assert found is not None
+    assert found[2] == pytest.approx(0.006, abs=0.001)
+
+
+@pytest.mark.parametrize("apart", [1.5, -1.5])
+def test_a_photo_whose_wall_is_uncertain_has_no_score(tmp_path: Path, apart: float) -> None:
+    light = 0.45 * Camera((1200, 1600)).photo((0.0, 0.0, 2210.0), 50, 0.6)
+    Image.fromarray(np.uint8(light ** (1 / 2.2) * 255)).convert("RGB").save(tmp_path / "a.jpg", quality=95)
+    photo = measured(tmp_path / "a.jpg")
+    assert photo["apart"] is not None
+    assert cameras.trusted(photo, tmp_path, None) is photo
+    photo["apart"] = apart
+    assert isinstance(cameras.trusted(photo, tmp_path, None), Unmeasured)
+
+
+def test_photos_of_one_row_are_counted_over_the_same_wall() -> None:
+    def item(tall: float, real: float) -> Item:
+        return cast("Item", {"tall": tall, "values": {"real": real, "halo": 100 / real, "kept": 90.0, "worst": None}})
+
+    same, tall = cameras.on_same_wall([item(1000, 2000), item(1020, 2040), item(1040, 2080)])
+    assert tall == 1020
+    for one in same:
+        assert one["values"] == pytest.approx({"real": 2040, "halo": 100 / 2040, "kept": 90, "worst": None})

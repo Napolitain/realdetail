@@ -3,11 +3,13 @@
 import csv
 import json
 import pickle
+from collections.abc import Sequence
 from pathlib import Path
 
 import pytest
 
 from realdetail import changes, compare
+from realdetail.cameras import TALL
 from realdetail.main import main
 from realdetail.shapes import Shot
 from realdetail.stance import Seen
@@ -21,9 +23,9 @@ def _write_setup(folder: Path, distance: float, steps: list[dict[str, object]], 
     )
 
 
-def _write_quality(folder: Path, rows: list[dict[str, str]]) -> None:
+def _write_quality(folder: Path, rows: list[dict[str, str]], more: Sequence[str] = ()) -> None:
     folder.mkdir(parents=True, exist_ok=True)
-    fields = ["camera", "series", "focal", "Real detail up to", "MTF50 centre", "Grain %", "Empty col"]
+    fields = ["camera", "series", "focal", "Real detail up to", "MTF50 centre", "Grain %", "Empty col", *more]
     with (folder / "all-values.csv").open("w", encoding="utf-8", newline="") as handle:
         writer = csv.DictWriter(handle, fieldnames=fields)
         writer.writeheader()
@@ -257,3 +259,18 @@ def test_new_columns_do_not_change_every_row(tmp_path: Path) -> None:
     text = changes.document(tmp_path / "before", tmp_path / "after")
     assert "- Same: 1 of 1 rows" in text
     assert "- New values in each row: Sensor limit" in text
+
+
+def test_two_photos_are_compared_over_the_same_wall(tmp_path: Path) -> None:
+    """Both have 2 lines per mm of wall, but one shows 10% more wall under the same name."""
+    row = {"camera": "a", "series": "jpeg", "focal": "300", "Grain %": "2"}
+    _write_quality(tmp_path / "before", [{**row, "Real detail up to": "2200", TALL: "1100"}], [TALL])
+    _write_quality(tmp_path / "after", [{**row, "Real detail up to": "2000", TALL: "1000"}], [TALL])
+    _write_quality(tmp_path / "old", [{**row, "Real detail up to": "2200"}])
+    told = [
+        compare.run([tmp_path / name, tmp_path / "after"], [], "", "", 2210, "a4", 0.08, "quality", "markdown")
+        for name in ("before", "old")
+    ]
+    assert "2000 → 2000" in told[0]
+    assert "2.00 → 2.00" in told[0]
+    assert "2200 → 2000" in told[1]

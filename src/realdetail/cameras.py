@@ -50,6 +50,12 @@ from realdetail.shapes import (
 ROUND = re.compile(r"\d.*|round-\d+")  # folders that say when or at what zoom a photo was taken, not how
 STABLE = 0.05  # rounds of a test may differ this much
 DIAGONAL = limits.DIAGONAL
+HEIGHT = 24  # mm, of a full-frame photo
+TALL = "mm of wall in height"
+SAME = 1.0  # %, how far the two ways to measure the scale of a photo may be apart
+# What gets finer in LW/PH if a photo shows more wall, and what gets coarser.
+FINER = ("centre", "peaked", "finest", "texture", "real", "corners", "worst")
+COARSER = ("halo", "fringes")
 
 
 class Key(NamedTuple):
@@ -164,14 +170,14 @@ def report(folder: Path, distance: float, places: Mapping[str, Placement] | None
             if len(items) > 1 and items[-1]["values"]
         }
         grains = {key: job.result() for key, job in pairs.items()}
-    rows = [row(key, fair[key], grains.get(key)) for key, _ in groups]
+    rows = [row(key, fair[key], grains.get(key), distance) for key, _ in groups]
     for r, (_, items) in zip(rows, groups, strict=True):
         r["left"] = len(items) - r["photos"]
     problems = [failure for result in results if (failure := failed(result, folder)) is not None]
     for r in rows:
         r["doubt"], r["limit"] = doubtful(r), [n for n in SHARPNESS if at_limit(r, n)]
         r["aside"] = any(better_placed(other, r) for other in rows)
-    write(folder, rows, problems, COLUMNS | REAL | limits.TITLES, names)
+    write(folder, rows, problems, COLUMNS | REAL | limits.TITLES, names, distance)
     rows = [r for r in rows if r["values"]["centre"] is not None or r["values"]["real"] is not None]
     lights = sorted({r["light"] for r in rows}, key=lambda name: -sum(r["light"] == name for r in rows))
     texts = [document([r for r in rows if r["light"] == name], problems, folder, name) for name in lights]
@@ -180,8 +186,22 @@ def report(folder: Path, distance: float, places: Mapping[str, Placement] | None
     with (folder / "all-values.csv").open("w", newline="") as file:
         writer = csv.writer(file)
         columns = VALUES | limits.TITLES
-        start = ["camera", "lens", "series", "light", "kind", "megapixels", "focal", "photos", "spread", "scale"]
-        writer.writerow([*start[:-2], "spread %", "px/mm", "seconds", "aperture", "iso", *columns.values()])
+        start = [
+            "camera",
+            "lens",
+            "series",
+            "light",
+            "kind",
+            "megapixels",
+            "focal",
+            "tall",
+            "photos",
+            "spread",
+            "scale",
+        ]
+        writer.writerow(
+            [*start[:-4], TALL, "photos", "spread %", "px/mm", "seconds", "aperture", "iso", *columns.values()]
+        )
         for r in rows:
             plain: dict[str, object] = dict(r)
             writer.writerow(
@@ -202,7 +222,9 @@ def exposure(shot: Shot) -> list[float | str]:
 def trusted(
     result: Measured | Unmeasured, folder: Path, places: Mapping[str, Placement] | None
 ) -> Measured | Unmeasured:
-    """The result, unless the setup shows that something else was taken for the middle sheet."""
+    """The result, unless its scale is uncertain, or something else was taken for the middle sheet."""
+    if not isinstance(result, Unmeasured) and abs(result["apart"] or 0) > SAME:
+        return Unmeasured(result["path"], "how much of the wall it shows is uncertain: dots and squares disagree")
     if isinstance(result, Unmeasured) or places is None or str(result["path"].relative_to(folder)) in places:
         return result
     return Unmeasured(result["path"], "the middle sheet is not all in view")
@@ -286,8 +308,22 @@ def typical_of(items: Sequence[Item]) -> Item:
     return min(items, key=lambda item: abs((item["values"].get(score) or 0) - np.median(scores)))
 
 
-def row(key: Key, items: list[Item], grain: Noise | None) -> Row:
+def on_same_wall(items: list[Item]) -> tuple[list[Item], float]:
+    """The photos with all values counted over the same mm of wall, and these mm: a zoom ring never stops
+    twice at the same place."""
+    tall = float(np.median([item["tall"] for item in items]))
+    same = []
+    for item in items:
+        part = tall / item["tall"]
+        change = dict.fromkeys(FINER, part) | dict.fromkeys(COARSER, 1 / part)
+        values = {name: None if v is None else v * change.get(name, 1) for name, v in item["values"].items()}
+        same.append(Item(**{**item, "values": values}))
+    return same, tall
+
+
+def row(key: Key, items: list[Item], grain: Noise | None, distance: float) -> Row:
     cam, kind, megapixels, focal, series_name, light = key
+    items, tall = on_same_wall(items)
     angles = [item["place"].angle for item in items if item["place"].angle is not None]
     values: Values = {}
     for name in VALUES:
@@ -297,7 +333,7 @@ def row(key: Key, items: list[Item], grain: Noise | None) -> Row:
     values["grain"] = grain["grain"] if grain else None
     values["blotches"] = grain["blotches"] if grain else None
     values["colour noise"] = grain["colour_noise"] if grain else None
-    values |= limits.limits(typical_of(items), focal)
+    values |= limits.limits(typical_of(items), DIAGONAL * distance / typical_of(items)["seen"])
     score = score_of(items)
     scores = [value for item in items if (value := item["values"].get(score) or 0.0)] or [1.0]
     typical = typical_of(items)
@@ -312,6 +348,9 @@ def row(key: Key, items: list[Item], grain: Noise | None) -> Row:
         "kind": kind,
         "megapixels": megapixels,
         "focal": round(focal),
+        "tall": round(tall, 1),
+        "zoom": round(HEIGHT * distance / tall, 2),
+        "apart": max((abs(item["apart"]) for item in items if item["apart"] is not None), default=None),
         "photos": len(items),
         "spread": round(100 * (max(scores) / min(scores) - 1), 1),
         "range": [min(scores), max(scores)] if score == "real" else None,
@@ -393,6 +432,8 @@ def processing(rows: list[Row]) -> list[str]:
         cells = []
         for name in names:
             before, after = raw["values"].get(name), r["values"].get(name)
+            if before is not None and name in FINER:
+                before *= r["tall"] / raw["tall"]
             cells.append(
                 f"x{after / before:.2f}" if before is not None and after is not None and before * after else "-"
             )
@@ -407,7 +448,8 @@ def document(rows: list[Row], problems: list[Failure], folder: Path, light: str)
     lines = [
         f"# Camera comparison: {light}" if light else "# Camera comparison",
         "",
-        "Sharpness is in LW/PH (line widths per picture height): higher is better.",
+        "Sharpness is in LW/PH (line widths per picture height): higher is better. Compare only photos that show",
+        "the same height of wall, or multiply by one height and divide by the other. report.html does so itself.",
         "",
     ]
     for kind, title in (
@@ -417,14 +459,18 @@ def document(rows: list[Row], problems: list[Failure], folder: Path, light: str)
         chosen = [r for r in rows if r["kind"] == kind]
         if chosen:
             lines += [f"## {title}", ""]
-            lines += table(chosen, COLUMNS, (("MP", "megapixels"), ("Photos", "photos"), ("Spread %", "spread")))
+            lines += table(
+                chosen,
+                COLUMNS,
+                (("Wall, mm high", "tall"), ("MP", "megapixels"), ("Photos", "photos"), ("Spread %", "spread")),
+            )
             lines += ["### Real or fake detail, halos, colours, noise and lens faults", "", *table(chosen, REAL)]
             lines += [f"### Whole curves: contrast in % at {LINES[0]} to {LINES[-1]} LW/PH", "", *curves(chosen)]
     changes = processing(rows)
     if changes:
         lines += ["## What processing does: finished photo compared with RAW", "", *changes]
     lines += [
-        "- mm: 35 mm equivalent. What the file says, or measured from how much of the wall is visible.",
+        "- mm: 35 mm equivalent, as the camera calls it: only a name, which can be 9% off. Wall is measured.",
         "- +: the most that the pixels of the photo can hold. The true value is not known.",
         "- MTF50P: like MTF50, but less flattered by sharpening.",
         "- Texture: random printed dots compared with what was printed.",
@@ -491,6 +537,7 @@ def write(
     problems: list[Failure],
     titles: dict[str, str],
     names: dict[str, Known],
+    distance: float,
 ) -> None:
     """Writes report.html."""
     file = folder / "notes.md"
@@ -499,6 +546,7 @@ def write(
         "cameras": list(lines_of(rows, names)),
         "grid": sharpness.GRID.tolist(),
         "rows": rows,
+        "wall": HEIGHT * distance,
         "notes": notes,
         "problems": [f"{names.get(p.camera, {}).get('name', p.camera)}, {p.path.name}: {p.problem}" for p in problems],
         "titles": titles,

@@ -96,8 +96,9 @@ def drawing() -> NDArray[np.uint8]:
     return ink.spread(chart.printed())
 
 
-def texture(raw: Floats, found: Found) -> tuple[Floats, Floats] | None:
+def texture(raw: Floats, found: Found) -> tuple[Floats, Floats, float] | None:
     """Contrast of random texture, and the share that was really printed, as curves, or None.
+    The third value is how much larger the drawing is than the squares of the sheet say, such as 0.01 for 1%.
 
     Compares the photo of the middle sheet with what was printed, so noise and invented
     detail do not count as texture.
@@ -121,6 +122,8 @@ def texture(raw: Floats, found: Found) -> tuple[Floats, Floats] | None:
     printed = smooth_drawing(dots_in_pixel(scale))
     cross, blocks = np.zeros((block, block), complex), 0
     plain, own = np.zeros((block, block)), np.zeros((block, block))
+    at: list[Point] = []
+    moved: list[Floats] = []
     for down in np.linspace(-tall, tall, 5):
         for side in np.linspace(-wide, wide, 7):
             middle = np.array([x, y]) + scale * (side * along + down * np.array([-along[1], along[0]]))
@@ -139,7 +142,15 @@ def texture(raw: Floats, found: Found) -> tuple[Floats, Floats] | None:
             plain += np.abs(two) ** 2
             own += np.abs(one) ** 2
             blocks += 1
-    return None if blocks < 6 else quality.texture_curves(cross, plain, own, whole is None)
+            at.append((column + (block - 1) / 2 - x, row + (block - 1) / 2 - y))
+            moved.append(fit[1])
+    return None if blocks < 6 else (*quality.texture_curves(cross, plain, own, whole is None), larger(at, moved))
+
+
+def larger(at: list[Point], moved: list[Floats]) -> float:
+    """How much further apart the pieces of the drawing are than expected, as a part of their distance."""
+    places, steps = (np.array(points) - np.mean(points, axis=0) for points in (at, moved))
+    return float((places * steps).sum() / (places**2).sum())
 
 
 def matched(
@@ -206,11 +217,11 @@ def smooth_drawing(size: int) -> Floats:
     return ndimage.uniform_filter(drawing(), size, output=np.float32) / 255
 
 
-def from_far(raw: Floats, middle: Found) -> tuple[float, Floats] | None:
-    """Real detail in LW/PH and its curve, from a photo where the sheets are small, or None.
+def from_far(raw: Floats, middle: Found) -> tuple[float, Floats, float] | None:
+    """Real detail in LW/PH, its curve, and how much larger the drawing is than expected.
 
-    The dots are enlarged to compare them with the drawing. This adds no detail. Edges and
-    texture need more pixels, and would come out too high.
+    None if it cannot be measured. For photos where the sheets are small: the dots are enlarged to compare
+    them with the drawing. This adds no detail. Edges and texture need more pixels, and would come out too high.
     """
     colours = colours_of(raw)
     if colours is None or middle.scale is None:
@@ -230,7 +241,7 @@ def from_far(raw: Floats, middle: Found) -> tuple[float, Floats] | None:
         return None
     # Back to the pixels of the photo itself.
     curve = np.interp(sharpness.GRID / ENLARGE, sharpness.GRID, dots[1])
-    return min(quality.falls_below(dots[1]) * ENLARGE, 0.5) * 2 * len(raw), curve
+    return min(quality.falls_below(dots[1]) * ENLARGE, 0.5) * 2 * len(raw), curve, dots[2]
 
 
 def measure(path: Path) -> Measured | Unmeasured:
@@ -249,6 +260,11 @@ def measure(path: Path) -> Measured | Unmeasured:
     corner, scale, _ = sharpness.layout(raw, middle)
     edges: list[Edge] = []
     centre = sharpness.measure(raw, middle, 1, edges).get("centre")
+    dots = texture(raw, middle) if centre else None
+    far = from_far(raw, middle) if not centre and kind == "finished" else None
+    # Hundreds of dots tell the scale more exactly than two squares do, and independently of them.
+    apart = dots[2] if dots else far[2] if far else None
+    scale /= 1 + (apart or 0)
     known_view: Measured = {
         "path": path,
         "kind": kind,
@@ -257,18 +273,18 @@ def measure(path: Path) -> Measured | Unmeasured:
         "crop": page.piece(raw, corner["centre"], scale),
         "view": page.view(raw, corner["centre"], scale),
         "seen": float(np.hypot(height, width)) / scale,
+        "tall": height / scale,
+        "apart": None if apart is None else 100 * apart,
         "lines": lines,
         "values": {},
     }
     if not centre:
-        far = from_far(raw, middle) if kind == "finished" else None
         if far:
             known_view["values"] = {"real": far[0]}
             known_view["curves"] = {"truth": far[1]}
         else:
             known_view["problem"] = "the squares on the middle sheet are not clear enough"
         return known_view
-    dots = texture(raw, middle)
     curves: dict[str, Floats] = {"edges": np.median([edge["curve"] for edge in edges], axis=0)}
     if dots:
         curves |= {"dots": dots[0], "truth": dots[1]}

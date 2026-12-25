@@ -103,7 +103,9 @@ class Measured(Pictured):
     scale: float
     crop: str
     view: View
-    seen: float
+    seen: float  # mm of wall from corner to corner of the photo
+    tall: float  # mm of wall from top to bottom, by the scale in the middle
+    apart: float | None  # % between the scales by the dots and by the squares of the middle sheet
     lines: int
     curves: NotRequired[dict[str, Floats]]
     hung: NotRequired[str]
@@ -142,7 +144,10 @@ class Row(Scored):
     series: str
     kind: str
     megapixels: int
-    focal: int
+    focal: int  # as the camera calls it, which can be 9% off: a name, not for comparing
+    tall: float  # mm of wall from top to bottom of the photo
+    zoom: float  # mm, the full-frame lens whose photo is as high; every comparison uses it
+    apart: float | None
     photos: int
     spread: float
     range: list[float] | None
@@ -194,6 +199,7 @@ class Report(TypedDict):
     cameras: list[Line]
     grid: list[float]
     rows: list[Row]
+    wall: float  # mm of wall in the height of a photo, times its zoom
     notes: list[str]
     problems: list[str]
     titles: dict[str, str]

@@ -176,6 +176,18 @@ Keep the printed sheets, mark the place of the tripod, use the same lamps, and b
 daylight. Do not put a step right where a phone changes its processing, such as 1.5x on the
 Samsung S26 Ultra: test on both sides of it.
 
+## The same wall, not the same zoom number
+
+What a camera calls 300 mm can show 12% more wall than 300 mm on another one. So the number is only a name.
+How much wall a photo shows is measured on the chart, and every comparison counts lines over exactly the
+same mm of wall: on the page, in `realdetail compare`, and between the photos of one row. The page chooses
+that height by the zoom of a full-frame lens that would show it, and all its pictures are cut to the same
+piece. A photo that shows over 1% less wall than chosen gets no score there.
+
+The scale is measured twice: from the two squares of the middle sheet, and from its dots, at about 35
+places. A photo where the two differ by over 1% has no score. `all-values.csv` and `report.md` give the
+values of each photo as they are, over its own height, with that height in mm.
+
 ## Ink
 
 Ink spreads, so everything black is a little larger on paper than in the drawing. At long zooms cameras see

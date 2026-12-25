@@ -53,9 +53,9 @@ def true_focal(path: Path) -> float:
         return 0.0
 
 
-def limits(item: Item, focal: float) -> dict[str, float | None]:
-    """Both limits of a photo that shows as much as `focal` mm on full frame."""
+def limits(item: Item, seen: float) -> dict[str, float | None]:
+    """Both limits of a photo that shows as much as `seen` mm on full frame, corner to corner."""
     height = item["lines"] // 2
     width = round(item["megapixels"] * 1e6 / height)
-    lens = perfect_lens(true_focal(item["path"]), item["shot"]["aperture"], focal, width, height)
+    lens = perfect_lens(true_focal(item["path"]), item["shot"]["aperture"], seen, width, height)
     return {"sensor": float(height), "perfect lens": lens}

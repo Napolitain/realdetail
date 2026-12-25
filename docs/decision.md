@@ -16,6 +16,7 @@ and are the owner's to correct.
 
 | Date | What | Why | Confidence |
 |---|---|---|---|
+| 2026-12-25 | Scores are always counted over exactly the same mm of wall, measured on the chart, never at the same zoom number. The scale of every photo is measured in two ways, by the squares and by the dots, and a photo where they differ by over 1% has no score. | "Scores must always be at exact same mm, with verification it is really same." The names were up to 9% off, which put a compact camera ahead at 300 mm. | High: "must ensure this is always true" |
 | 2026-12-25 | Compare photos with the drawing as it looks on paper: with ink that spreads 0.03 mm. It was measured on close-ups from a real camera, never on phone photos. | Without the ink, long zooms seemed to show less than they do. Phones "invent stuff", so they cannot be the reference. | "Yes i think its good idea" |
 | 2026-12-25 | Show the original drawing beside the photos wherever photos are compared, also with two cameras. | To judge by eye which camera is closest to the print, to spot invented detail, and to show what the score is measured against. | High |
 | 2026-12-25 | The corners show only photos close to the chosen zoom, and say so if there are none. | A 35 mm photo at every zoom "seems broken". | High |

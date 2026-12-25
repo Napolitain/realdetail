@@ -15,7 +15,7 @@ RUN += "new Set(rows.filter(r=>like.includes(r.name))),top,choice).name)"
 
 
 def photo(name: str, real: float | None, off: float, seconds: float = 0.01, focal: int = 35) -> dict[str, object]:
-    return {"name": name, "values": {"real": real}, "off": off, "shot": {"seconds": seconds}, "focal": focal}
+    return {"name": name, "values": {"real": real}, "off": off, "shot": {"seconds": seconds}, "zoom": focal}
 
 
 @pytest.mark.skipif(NODE is None, reason="needs Node.js")
@@ -60,14 +60,41 @@ def test_corners_are_only_from_photos_close_to_the_zoom(zoom: int, want: str | N
     assert found == [want, nearest]
 
 
+@pytest.mark.skipif(NODE is None, reason="needs Node.js")
+def test_scores_are_counted_over_the_same_wall() -> None:
+    """Three photos with 2 lines per mm of wall, which show 1000, 500 and 200 mm, under misleading names."""
+    values = [{"real": 2.0 * tall, "sensor": 4.0 * tall, "grain": 100 / tall, "kept": 90} for tall in (1000, 500, 200)]
+    rows = [
+        {"focal": name, "zoom": 50000 / tall, "values": one, "curves": {}}
+        for name, tall, one in zip((70, 90, 300), (1000, 500, 200), values, strict=True)
+    ]
+    run = f"const D={{wall:50000}};console.log(JSON.stringify([tall(100),...{json.dumps(rows)}"
+    run += ".map(r=>{const c=cropped(r,100);return[c.v.real,c.v.sensor,c.v.grain,c.v.kept,c.far]})]))"
+    wall, wide, same, narrow = json.loads(in_page(run, start="const tall=", end="// Values of the corners", skip=True))
+    assert wall == 500
+    assert wide == same == [1000, 2000, 0.2, 90, False]
+    assert narrow == [None, None, None, 90, True]
+
+
+@pytest.mark.skipif(NODE is None, reason="needs Node.js")
+def test_the_sharpest_is_the_one_with_most_lines_on_the_same_wall() -> None:
+    rows = [photo("more of the wall", 3000, 0.1, focal=34), photo("less", 2950, 0.1, focal=36)]
+    assert shown(rows, "", "finished", "sharp") == "less"
+
+
 def shown(rows: list[dict[str, object]], usual: str, kind: str, choice: str) -> str:
     return in_page(RUN, json.dumps([rows, kind, [usual], 35, choice]))
 
 
-def in_page(run: str, *arguments: str) -> str:
-    """What `run` prints after the part of the page that chooses photos."""
+def in_page(
+    run: str, *arguments: str, start: str = "const ALIKE", end: str = "const closest=", skip: bool = False
+) -> str:
+    """What `run` prints after a part of the page: the one that chooses photos, or another. With `skip`, without
+    the functions in between that need the whole page."""
     page = Path(site.__file__).with_name("page.html").read_text()
-    code = page[page.index("const ALIKE") : page.index("const closest=")]
+    code = page[page.index(start) : page.index(end)]
+    if skip:
+        code = code[: code.index("const own=")] + code[code.index("// Cropping keeps the pixels") :]
     assert NODE is not None
     done = subprocess.run([NODE, "-e", code + run, *arguments], capture_output=True, text=True, check=True)
     return done.stdout.strip()
