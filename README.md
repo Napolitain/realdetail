@@ -28,6 +28,7 @@ uv run realdetail profiles               # known cameras, and which one is conne
 uv run realdetail calibrate              # put the connected camera in the right place
 uv run realdetail shoot plan.toml        # take and check the photos of a test plan
 uv run realdetail measure FOLDER         # measure photos, write FOLDER/report.html and setup.md
+uv run realdetail merge BURST NAME       # one photo from a Pixel Shift burst: NAME.dng and NAME.jpg
 uv run realdetail setup FOLDER           # only setup.md: light, distance, angles and doubts
 uv run realdetail site FOLDER site       # the public website, without private data
 uv run realdetail compare OLD NEW --only changes   # what is new or different since an earlier copy
@@ -219,6 +220,14 @@ The scale is measured twice: from the two squares of the middle sheet, and from 
 places. A photo where the two differ by over 1% has no score. `all-values.csv` and `report.md` give the
 values of each photo as they are, over its own height, with that height in mm.
 
+## Pixel Shift
+
+A Sony with Pixel Shift Multi Shoot takes 16 photos and moves its sensor by half a pixel or a whole one between
+them. `realdetail merge` puts them together into one photo with four times the pixels, where every value is light
+that was measured. It works out how far the camera itself moved, and corrects that, or refuses if the photos do not
+fit together. BURST holds the 16 ARW files. NAME.dng is the light itself, and NAME.jpg the same with the usual
+contrast, without sharpening. So far it was used with the Sony A7R V only.
+
 ## Ink
 
 Ink spreads, so everything black is a little larger on paper than in the drawing. At long zooms cameras see
@@ -298,6 +307,7 @@ src/realdetail/sharpness.py  slanted edges
 src/realdetail/quality.py    texture, real detail and noise
 src/realdetail/faults.py     bending, dark corners, colour fringes
 src/realdetail/photos.py     all values of one photo
+src/realdetail/merge.py      one photo from a Pixel Shift burst
 src/realdetail/session.py    test plans: taking and checking photos
 src/realdetail/settings.py   whether a camera saves what the plan asks for
 src/realdetail/teardown.py   removing safely copied photos from a phone

@@ -5,7 +5,7 @@ import json
 import sys
 from pathlib import Path
 
-from realdetail import calibrate, cameras, chart, compare, conditions, detail, profiles, session, site
+from realdetail import calibrate, cameras, chart, compare, conditions, detail, merge, profiles, session, site
 
 
 def main(arguments: list[str] | None = None) -> int:
@@ -27,6 +27,9 @@ def main(arguments: list[str] | None = None) -> int:
     web = commands.add_parser("site", help="build the public website of a measured folder, without private data")
     web.add_argument("folder", type=Path)
     web.add_argument("out", type=Path)
+    shifted = commands.add_parser("merge", help="merge a Pixel Shift burst of 16 RAW photos into one photo")
+    shifted.add_argument("folder", type=Path, help="holds the 16 ARW files of one burst, and no others")
+    shifted.add_argument("name", type=Path, help="of the new photo, without an ending: writes NAME.dng and NAME.jpg")
     test = commands.add_parser("shoot", help="take the photos of a test plan, and check each one at once")
     test.add_argument("plan", type=Path)
     test.add_argument("--camera", default="", help="folder of the only camera to use now")
@@ -60,8 +63,8 @@ def main(arguments: list[str] | None = None) -> int:
     elif options.command == "site":
         sizes = site.build(options.folder.expanduser(), options.out.expanduser())
         print(f"Wrote {len(sizes)} files, {sum(sizes.values()) / 1e6:.1f} MB, to {options.out}")
-    elif options.command == "shoot":
-        return _run_shoot(options)
+    elif options.command in ("shoot", "merge"):
+        return _run_shoot(options) if options.command == "shoot" else _run_merge(options)
     elif options.command == "setup":
         return setup(options.folder.expanduser(), options.distance, options.paper, options.light_from)[0]
     elif options.command == "compare":
@@ -83,6 +86,15 @@ def main(arguments: list[str] | None = None) -> int:
 def _run_shoot(options: argparse.Namespace) -> int:
     try:
         session.go(session.read(options.plan), options.camera, anyway=options.anyway)
+    except session.Problem as problem:
+        print(f"stopped: {problem}")
+        return 1
+    return 0
+
+
+def _run_merge(options: argparse.Namespace) -> int:
+    try:
+        print(merge.run(options.folder.expanduser(), options.name.expanduser()))
     except session.Problem as problem:
         print(f"stopped: {problem}")
         return 1
