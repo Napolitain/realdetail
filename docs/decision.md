@@ -16,6 +16,7 @@ and are the owner's to correct.
 
 | Date | What | Why | Confidence |
 |---|---|---|---|
+| 2026-12-30 | Keep using the median of the camera estimates to group tests by light. Each camera counts once. | In one lab test, the photos gave about 99 lux and a €20 light meter read 90 lux. Both fall in the 50 to 150 lux indoor group. The 80 lux in `light.json` was an earlier estimate entered by hand. | "i think our method to estimate lux from median of photos is fine." |
 | 2026-12-25 | The number of pixels in a photo is called "Pixels in the file", not the limit of the sensor. A limit of its own counts the sensor pixels that were really used, which shrinks with digital zoom. | "Is real pixel max correct?" Bayer, and 4 or 16 pixels of one colour, hold less than their number says, and digital zoom only enlarges the file. | "yes i think so" |
 | 2026-12-25 | Chart 2 adds a sixth sheet with fine letters and dots of low contrast, on A4 and for the board. The five sheets of chart 1 stay as they are, and the new sheet is measured only if it is found. | Letters show invented detail to anyone, and phones smooth low contrast most. "Algorithm should work same with previous and integrate new if detected." | Medium |
 | 2026-12-25 | Scores are always counted over exactly the same mm of wall, measured on the chart, never at the same zoom number. The scale of every photo is measured in two ways, by the squares and by the dots, and a photo where they differ by over 1% has no score. | "Scores must always be at exact same mm, with verification it is really same." The names were up to 9% off, which put a compact camera ahead at 300 mm. | High: "must ensure this is always true" |
@@ -34,7 +35,7 @@ and are the owner's to correct.
 | 2026-12-24 | Show the median of the photos with the best angle, distance and setup. Use a bad one only if there is no other. | It is more fair and neutral: a sharper photo from a high angle, or from nearer, "can be big cheating". | Not stated |
 | 2026-12-24 | The group of light can be chosen on the page, and set by hand. | Each group shows different results. | "I think" |
 | 2026-12-24 | Never compare tests in different light: 5 to 10, 50 to 150, and 1,000 to 100,000 lux are groups of their own. | "Those are different scenarios." | Not stated |
-| 2026-12-24 | The median lux of a session decides its group, not a typed value. | There is no light meter yet. | Not stated |
+| 2026-12-24 | The median lux of a session decides its group, not a typed value. | There was no light meter at the time. | Not stated |
 | 2026-12-24 | Identify sessions: from when a device is put in place. | Within one, angle and distance should hardly change, except a little on a Sony, whose zoom is turned by hand. | Not stated |
 | 2026-12-24 | The check stops if the camera stands beside, above or below the disc, even if it is parallel to the wall. | It should be parallel to the chart and right in front of its disc. | Not stated |
 | 2026-12-24 | Before each series, take one temporary photo for calibration, announce distance, angle, tilt, and light, and delete it. | To know whether they are right before shooting. | High |
