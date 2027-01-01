@@ -54,7 +54,11 @@ from realdetail.shapes import (
 ROUND = re.compile(r"\d.*|round-\d+")  # folders that say when or at what zoom a photo was taken, not how
 STABLE = 0.05  # rounds of a test may differ this much
 DIAGONAL = limits.DIAGONAL
-HEIGHT = 24  # mm, of a full-frame photo
+# A zoom means what it means on a phone: the diagonal of its 4:3 photo is that of a full-frame one. All photos are
+# compared as 3:2, so the height is that of such a 4:3 photo after its top and bottom were cut off.
+SHAPE = 3 / 2
+ROUNDED = 0.005  # part of the height: so close to 3:2, whole pixels decide, and nothing is cut
+HEIGHT = DIAGONAL * 4 / 5 / SHAPE  # mm
 TALL = "mm of wall in height"
 OWN = 0.08  # how far the zoom of a photo may be from that of a real lens, to be taken as its own
 HUGE = 1.5e8  # pixels
@@ -371,16 +375,38 @@ def typical_of(items: Sequence[Item]) -> Item:
     return min(items, key=lambda item: abs((item["values"].get(score) or 0) - np.median(scores)))
 
 
+def as_wide(item: Item) -> tuple[Item, float]:
+    """A photo that is taller than 3:2 without its top and bottom, and the part of its height that is left.
+
+    LW/PH counts lines from top to bottom, so a taller photo has more of them from the same lens. Nothing is
+    enlarged or measured again: the lines on each mm of wall stay the same.
+    """
+    wide = float(np.sqrt(item["seen"] ** 2 - item["tall"] ** 2))
+    part = wide / SHAPE / item["tall"]
+    if part > 1 - ROUNDED:
+        return item, 1.0
+    lines, values = item["lines"] * part, counted(item["values"], part)
+    for name, seen in item.get("curves", {}).items():
+        for at in LINES:
+            if f"{name} {at}" in values:
+                fits = at <= lines / 2 * 1.03
+                values[f"{name} {at}"] = 100 * float(np.interp(at / lines, sharpness.GRID, seen)) if fits else None
+    return Item(**{**item, "values": values, "tall": item["tall"] * part, "lines": round(lines)}), part
+
+
+def counted(values: Values, part: float) -> Values:
+    """The values of a photo over a part of its height."""
+    change = dict.fromkeys(FINER, part) | dict.fromkeys(COARSER, 1 / part)
+    return {name: None if v is None else v * change.get(name, 1) for name, v in values.items()}
+
+
 def on_same_wall(items: list[Item]) -> tuple[list[Item], float]:
     """The photos with all values counted over the same mm of wall, and these mm: a zoom ring never stops
     twice at the same place."""
     tall = float(np.median([item["tall"] for item in items]))
     same = []
     for item in items:
-        part = tall / item["tall"]
-        change = dict.fromkeys(FINER, part) | dict.fromkeys(COARSER, 1 / part)
-        values = {name: None if v is None else v * change.get(name, 1) for name, v in item["values"].items()}
-        same.append(Item(**{**item, "values": values}))
+        same.append(Item(**{**item, "values": counted(item["values"], tall / item["tall"])}))
     return same, tall
 
 
@@ -418,7 +444,10 @@ def used(sensor: Sensor | None, tall: float) -> float | None:
 
 def row(key: Key, items: list[Item], grain: Noise | None, distance: float) -> Row:
     cam, kind, megapixels, focal, series_name, light = key
-    items, tall = on_same_wall(items)
+    whole = {item["path"]: item for item in items}
+    items, tall = on_same_wall([as_wide(item)[0] for item in items])
+    full = whole[typical_of(items)["path"]]
+    part = as_wide(full)[1]
     angles = [item["place"].angle for item in items if item["place"].angle is not None]
     values: Values = {}
     for name in VALUES:
@@ -427,10 +456,12 @@ def row(key: Key, items: list[Item], grain: Noise | None, distance: float) -> Ro
         values[name] = float(np.median(known)) if len(known) * 2 > len(items) else None
     if all(values[name] is None for name in SECOND):
         values = {name: value for name, value in values.items() if name not in SECOND}
-    values["grain"] = grain["grain"] if grain else None
+    # Grain is for equal size of the whole picture, and colour noise for spots of a part of its height.
+    values["grain"] = grain["grain"] / float(np.sqrt(part)) if grain else None
     values["blotches"] = grain["blotches"] if grain else None
-    values["colour noise"] = grain["colour_noise"] if grain else None
-    values |= limits.limits(typical_of(items), DIAGONAL * distance / typical_of(items)["seen"])
+    values["colour noise"] = grain["colour_noise"] / part if grain else None
+    most = limits.limits(full, DIAGONAL * distance / full["seen"])
+    values |= {name: None if v is None else v * part for name, v in most.items()}
     score = score_of(items)
     scores = [value for item in items if (value := item["values"].get(score) or 0.0)] or [1.0]
     typical = typical_of(items)
@@ -548,6 +579,7 @@ def document(rows: list[Row], problems: list[Failure], folder: Path, light: str)
         "",
         "Sharpness is in LW/PH (line widths per picture height): higher is better. Compare only photos that show",
         "the same height of wall, or multiply by one height and divide by the other. report.html does so itself.",
+        "All photos count as 3:2: one that is taller, as on phones, counts without its top and bottom.",
         "",
     ]
     for kind, title in (
@@ -570,7 +602,7 @@ def document(rows: list[Row], problems: list[Failure], folder: Path, light: str)
     if changes:
         lines += ["## What processing does: finished photo compared with RAW", "", *changes]
     lines += [
-        "- mm: 35 mm equivalent, as the camera calls it: only a name, which can be 9% off. Wall is measured.",
+        "- mm: 35 mm equivalent, as the camera calls it: only a name, which can be some percent off. Wall is measured.",
         "- +: the most that the pixels of the photo can hold. The true value is not known.",
         "- MTF50P: like MTF50, but less flattered by sharpening.",
         "- Texture: random printed dots compared with what was printed.",

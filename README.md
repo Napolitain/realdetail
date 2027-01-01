@@ -212,13 +212,19 @@ Samsung S26 Ultra: test on both sides of it.
 
 What a camera calls 300 mm can show 12% more wall than 300 mm on another one. So the number is only a name.
 How much wall a photo shows is measured on the chart, and every comparison counts lines over exactly the
-same mm of wall: on the page, in `realdetail compare`, and between the photos of one row. The page chooses
-that height by the zoom of a full-frame lens that would show it, and all its pictures are cut to the same
-piece. A photo that shows over 1% less wall than chosen gets no score there.
+same mm of wall: on the page, in `realdetail compare`, and between the photos of one row. All pictures of
+the page are cut to the same piece. A photo that shows over 2% less wall than chosen gets no score there.
 
 The scale is measured twice: from the two squares of the middle sheet, and from its dots, at about 35
 places. A photo where the two differ by over 1% has no score. `all-values.csv` and `report.md` give the
-values of each photo as they are, over its own height, with that height in mm.
+values of each photo over its own height, with that height in mm.
+
+LW/PH counts lines from top to bottom, so a 4:3 photo has 12.5% more of them than a 3:2 one with the same lens
+and the same width. So every photo counts as 3:2: a taller one without its top and bottom, which changes no
+line on any mm of wall. A zoom means what it means on a phone, whose 35 mm equivalent goes by the diagonal of
+its 4:3 photo: 35 mm is the height of such a photo after that cut, 1457 mm from 2210 mm away. So most
+real lenses of phones stand within 3% of their names, and all within about 6%. Until 2027-01-01, the height of a
+full-frame photo was used, which is 4% more at the same number, and most phone lenses stood 8 to 12% too low.
 
 ## Pixel Shift
 

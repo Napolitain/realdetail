@@ -4,6 +4,8 @@ from typing import cast
 
 import numpy as np
 import pytest
+from hypothesis import given
+from hypothesis import strategies as st
 from PIL import Image
 from scipy import ndimage
 
@@ -168,6 +170,46 @@ def test_a_photo_whose_wall_is_uncertain_has_no_score(tmp_path: Path, apart: flo
     assert cameras.trusted(photo, tmp_path, None) is photo
     photo["apart"] = apart
     assert isinstance(cameras.trusted(photo, tmp_path, None), Unmeasured)
+
+
+def shaped(wide: float, tall: float) -> Item:
+    """A photo with 2 lines on each mm of wall, and a curve that falls evenly."""
+    lines = round(4 * tall)
+    values = {"real": 2 * tall, "fringes": 1.0, "kept": 90.0, "edges 500": 100 * (1 - 1000 / lines), "edges 3000": 1.0}
+    curves = {"edges": 1 - 2 * sharpness.GRID}
+    some = {"tall": tall, "seen": float(np.hypot(wide, tall)), "lines": lines, "values": values, "curves": curves}
+    return cast("Item", some)
+
+
+def test_a_tall_photo_counts_without_its_top_and_bottom() -> None:
+    cut, part = cameras.as_wide(shaped(1200, 900))
+    assert part == pytest.approx(8 / 9)
+    assert cut["tall"] == pytest.approx(800)
+    assert cut["lines"] == 3200
+    assert cut["values"] == pytest.approx(
+        {"real": 1600, "fringes": 9 / 8, "kept": 90, "edges 500": 100 * (1 - 1000 / 3200), "edges 3000": None}
+    )
+
+
+@pytest.mark.parametrize(("wide", "tall"), [(1200, 800), (1600, 900), (3776, 2520)])
+def test_a_photo_that_is_3_to_2_or_wider_stays_as_it_is(wide: float, tall: float) -> None:
+    photo = shaped(wide, tall)
+    assert cameras.as_wide(photo) == (photo, 1)
+
+
+@given(wide=st.floats(500, 5000), shape=st.floats(1, 2))
+def test_the_shape_of_a_photo_gives_no_lines(wide: float, shape: float) -> None:
+    """The lines on each mm of wall are those of the lens, and a taller photo of it never counts more."""
+    cut, _ = cameras.as_wide(shaped(wide, wide / shape))
+    assert (cut["values"]["real"] or 0) / cut["tall"] == pytest.approx(2)
+    assert cut["tall"] <= wide / 1.5 * 1.0051
+
+
+def test_a_phone_lens_stands_at_its_own_name() -> None:
+    """35 mm equivalent goes by the diagonal of a 4:3 photo."""
+    distance, diagonal = 2210, 43.27 * 2210 / 35
+    cut, _ = cameras.as_wide(shaped(0.8 * diagonal, 0.6 * diagonal))
+    assert cameras.HEIGHT * distance / cut["tall"] == pytest.approx(35)
 
 
 def test_photos_of_one_row_are_counted_over_the_same_wall() -> None:

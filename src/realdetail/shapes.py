@@ -144,9 +144,9 @@ class Row(Scored):
     series: str
     kind: str
     megapixels: int
-    focal: int  # as the camera calls it, which can be 9% off: a name, not for comparing
-    tall: float  # mm of wall from top to bottom of the photo
-    zoom: float  # mm, the full-frame lens whose photo is as high; every comparison uses it
+    focal: int  # as the camera calls it, which can be some percent off: a name, not for comparing
+    tall: float  # mm of wall from top to bottom of the photo, cut to 3:2 if it is taller
+    zoom: float  # mm, the lens of a phone whose photo, cut to 3:2, is as high; every comparison uses it
     apart: float | None
     photos: int
     spread: float
@@ -199,7 +199,7 @@ class Report(TypedDict):
     cameras: list[Line]
     grid: list[float]
     rows: list[Row]
-    wall: float  # mm of wall in the height of a photo, times its zoom
+    wall: float  # mm of wall in the height of a 3:2 photo, times its zoom
     notes: list[str]
     problems: list[str]
     titles: dict[str, str]
